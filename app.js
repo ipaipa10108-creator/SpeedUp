@@ -4,13 +4,17 @@
   const EXTENSION_MAP = {
     'aac': 'audio/aac', 'mp3': 'audio/mpeg', 'mp4': 'audio/mp4',
     'wav': 'audio/wav', 'ogg': 'audio/ogg', 'flac': 'audio/flac',
-    'webm': 'audio/webm', 'm4a': 'audio/x-m4a', 'wma': 'audio/x-ms-wma',
-    'opus': 'audio/opus'
+    'webm': 'audio/webm', 'm4a': 'audio/mp4', 'wma': 'audio/x-ms-wma',
+    'opus': 'audio/opus', '3gp': 'audio/3gpp', 'amr': 'audio/amr'
   };
 
   let audio = null;
   let currentFile = null;
   let currentFileURL = null;
+  let currentArrayBuffer = null;
+  let fallbackMimeQueue = [];
+  let triedWavFallback = false;
+  let audioOutputMode = localStorage.getItem('speedup-audio-output') || 'speaker';
   let isPlaying = false;
   let bookmarks = [];
   let isDragging = false;
@@ -36,6 +40,8 @@
     controls: $('#controls'),
     playBtn: $('#play-btn'),
     stopBtn: $('#stop-btn'),
+    earpieceBtn: $('#earpiece-btn'),
+    speakerBtn: $('#speaker-btn'),
     speedSection: $('#speed-section'),
     speedValue: $('#speed-value'),
     speedSlider: $('#speed-slider'),
@@ -69,6 +75,7 @@
     audio = $('#audio');
     setLang(getCurrentLang());
     setupEventListeners();
+    initAudioOutput();
     loadBookmarks();
     renderHistory();
     checkSharedFile();
@@ -116,6 +123,12 @@
 
     els.playBtn.addEventListener('click', togglePlay);
     els.stopBtn.addEventListener('click', stopPlayback);
+    if (els.earpieceBtn) {
+      els.earpieceBtn.addEventListener('click', () => setAudioOutput('earpiece', true));
+    }
+    if (els.speakerBtn) {
+      els.speakerBtn.addEventListener('click', () => setAudioOutput('speaker', true));
+    }
 
     els.speedSlider.addEventListener('input', (e) => {
       setSpeed(parseFloat(e.target.value));
@@ -177,26 +190,101 @@
     }
   }
 
+  function detectAudioMime(arrayBuffer, fileName, originalType) {
+    const bytes = new Uint8Array(arrayBuffer, 0, Math.min(arrayBuffer.byteLength, 16));
+    if (bytes.length >= 8) {
+      const boxType = String.fromCharCode(bytes[4], bytes[5], bytes[6], bytes[7]);
+      if (boxType === 'ftyp') {
+        return 'audio/mp4';
+      }
+    }
+    if (bytes.length >= 12) {
+      const riff = String.fromCharCode(bytes[0], bytes[1], bytes[2], bytes[3]);
+      const wave = String.fromCharCode(bytes[8], bytes[9], bytes[10], bytes[11]);
+      if (riff === 'RIFF' && wave === 'WAVE') return 'audio/wav';
+    }
+    if (bytes.length >= 4) {
+      const magic4 = String.fromCharCode(bytes[0], bytes[1], bytes[2], bytes[3]);
+      if (magic4 === 'OggS') return 'audio/ogg';
+      if (magic4 === 'fLaC') return 'audio/flac';
+      if (bytes[0] === 0x1A && bytes[1] === 0x45 && bytes[2] === 0xDF && bytes[3] === 0xA3) {
+        return 'audio/webm';
+      }
+    }
+    if (bytes.length >= 5) {
+      const magic5 = String.fromCharCode(bytes[0], bytes[1], bytes[2], bytes[3], bytes[4]);
+      if (magic5 === '#!AMR') return 'audio/amr';
+    }
+    if (bytes.length >= 3) {
+      const id3 = String.fromCharCode(bytes[0], bytes[1], bytes[2]);
+      if (id3 === 'ID3') return 'audio/mpeg';
+    }
+    if (bytes.length >= 2 && bytes[0] === 0xFF) {
+      if ((bytes[1] & 0xF6) === 0xF0) return 'audio/aac';
+      if ((bytes[1] & 0xE0) === 0xE0 && (bytes[1] & 0x06) !== 0x00) return 'audio/mpeg';
+    }
+
+    const parts = (fileName || '').split('.');
+    const ext = parts.length > 1 ? parts.pop().toLowerCase() : '';
+    if (ext && EXTENSION_MAP[ext]) {
+      return EXTENSION_MAP[ext];
+    }
+    if (originalType && (originalType.startsWith('audio/') || originalType.startsWith('video/')) && originalType !== 'audio/*') {
+      return originalType;
+    }
+    return '';
+  }
+
+  function buildFallbackMimeQueue(primaryMime) {
+    const candidates = ['audio/mp4', 'audio/aac', 'audio/x-m4a', 'audio/mpeg', 'audio/ogg', 'audio/webm'];
+    return candidates.filter((m) => m !== primaryMime);
+  }
+
+  function setAudioSourceFromBlob(blob) {
+    if (currentFileURL) {
+      URL.revokeObjectURL(currentFileURL);
+    }
+    currentFileURL = URL.createObjectURL(blob);
+    audio.src = currentFileURL;
+    audio.load();
+  }
+
   async function loadFile(file) {
-    const ext = file.name.split('.').pop().toLowerCase();
-    if (!EXTENSION_MAP[ext]) {
+    let arrayBuffer;
+    try {
+      arrayBuffer = await file.arrayBuffer();
+    } catch (e) {
+      showToast(t('errorLoading'), 'error');
+      return;
+    }
+
+    if (!arrayBuffer || arrayBuffer.byteLength === 0) {
+      showToast(t('errorLoading'), 'error');
+      return;
+    }
+
+    const parts = (file.name || '').split('.');
+    const ext = parts.length > 1 ? parts.pop().toLowerCase() : '';
+    const detectedMime = detectAudioMime(arrayBuffer, file.name, file.type);
+
+    if (!EXTENSION_MAP[ext] && !detectedMime) {
       showToast(t('unsupportedFormat'), 'error');
       return;
     }
 
-    if (currentFileURL) {
-      URL.revokeObjectURL(currentFileURL);
-    }
+    const finalMime = detectedMime || EXTENSION_MAP[ext] || 'audio/mp4';
+    const playableBlob = new Blob([arrayBuffer], { type: finalMime });
+    const normalizedFile = new File([playableBlob], file.name || ('audio-' + Date.now() + '.aac'), { type: finalMime });
 
-    const arrayBuffer = await file.arrayBuffer();
+    currentFile = normalizedFile;
+    currentArrayBuffer = arrayBuffer;
+    fallbackMimeQueue = buildFallbackMimeQueue(finalMime);
+    triedWavFallback = false;
 
-    currentFile = file;
-    currentFileURL = URL.createObjectURL(file);
-    audio.src = currentFileURL;
-    audio.load();
+    setAudioSourceFromBlob(playableBlob);
 
-    els.fileName.textContent = file.name;
-    els.fileStatus.textContent = t('fileLoaded') + ' — ' + file.name;
+    els.fileName.textContent = normalizedFile.name;
+    els.fileStatus.textContent = t('loadingFile');
     els.progressSection.hidden = false;
     els.controls.hidden = false;
     els.speedSection.hidden = false;
@@ -204,15 +292,18 @@
     els.convertSection.hidden = false;
     els.floatingMarkBtn.hidden = false;
 
-    loadBookmarksForFile(file.name);
-    addHistoryEntry(file.name, audio.duration || 0);
-    cacheAudioFileFromArrayBuffer(file, arrayBuffer);
+    loadBookmarksForFile(normalizedFile.name);
+    addHistoryEntry(normalizedFile.name, 0);
+    cacheAudioFileFromArrayBuffer(normalizedFile, arrayBuffer);
   }
 
   function onMetadataLoaded() {
     els.fileStatus.textContent = t('fileLoaded');
     els.totalTime.textContent = formatTime(audio.duration);
     setSpeed(1);
+    if (currentFile && audio.duration) {
+      addHistoryEntry(currentFile.name, audio.duration);
+    }
   }
 
   function onTimeUpdate() {
@@ -243,9 +334,111 @@
     updatePlayButton();
   }
 
-  function onAudioError() {
+  async function onAudioError() {
+    if (currentArrayBuffer && fallbackMimeQueue.length > 0) {
+      const nextMime = fallbackMimeQueue.shift();
+      const blob = new Blob([currentArrayBuffer], { type: nextMime });
+      setAudioSourceFromBlob(blob);
+      return;
+    }
+
+    if (!triedWavFallback && currentArrayBuffer && typeof window.encodeWAV === 'function') {
+      triedWavFallback = true;
+      els.fileStatus.textContent = t('decodingFallback');
+      let ctx = null;
+      try {
+        ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const decoded = await ctx.decodeAudioData(currentArrayBuffer.slice(0));
+        const wavBlob = window.encodeWAV(decoded);
+        await ctx.close();
+        setAudioSourceFromBlob(wavBlob);
+        return;
+      } catch (e) {
+        if (ctx) ctx.close().catch(() => {});
+        console.warn('WAV fallback decode failed:', e);
+      }
+    }
+
     els.fileStatus.textContent = t('errorLoading');
     showToast(t('errorLoading'), 'error');
+  }
+
+  function initAudioOutput() {
+    updateAudioOutputButtons();
+    if (audio) {
+      audio.volume = audioOutputMode === 'earpiece' ? 0.35 : 1.0;
+    }
+  }
+
+  function updateAudioOutputButtons() {
+    if (els.earpieceBtn) {
+      const isEarpiece = audioOutputMode === 'earpiece';
+      els.earpieceBtn.classList.toggle('active', isEarpiece);
+      els.earpieceBtn.setAttribute('aria-pressed', isEarpiece ? 'true' : 'false');
+    }
+    if (els.speakerBtn) {
+      const isSpeaker = audioOutputMode === 'speaker';
+      els.speakerBtn.classList.toggle('active', isSpeaker);
+      els.speakerBtn.setAttribute('aria-pressed', isSpeaker ? 'true' : 'false');
+    }
+  }
+
+  async function setAudioOutput(mode, showFeedback) {
+    audioOutputMode = mode === 'earpiece' ? 'earpiece' : 'speaker';
+    localStorage.setItem('speedup-audio-output', audioOutputMode);
+    updateAudioOutputButtons();
+
+    let hardwareSwitched = false;
+    const canSetSink = audio && typeof audio.setSinkId === 'function';
+
+    if (canSetSink && navigator.mediaDevices && typeof navigator.mediaDevices.enumerateDevices === 'function') {
+      try {
+        let devices = await navigator.mediaDevices.enumerateDevices();
+        let outputs = devices.filter((d) => d.kind === 'audiooutput');
+
+        if (audioOutputMode === 'earpiece') {
+          let target = outputs.find((d) => /earpiece|handset|receiver|communications|電話|聽筒/i.test(d.label || '') || d.deviceId === 'communications');
+          if (!target && typeof navigator.mediaDevices.selectAudioOutput === 'function') {
+            try {
+              const selected = await navigator.mediaDevices.selectAudioOutput();
+              if (selected && selected.deviceId) {
+                target = selected;
+              }
+            } catch (e) {
+              // User cancelled or browser denied prompt
+            }
+          }
+          if (target) {
+            await audio.setSinkId(target.deviceId);
+            hardwareSwitched = true;
+          }
+        } else {
+          const target = outputs.find((d) => /speaker|loudspeaker|喇叭|擴音/i.test(d.label || '')) ||
+            outputs.find((d) => d.deviceId === 'default') ||
+            { deviceId: '' };
+          await audio.setSinkId(target.deviceId);
+          hardwareSwitched = true;
+        }
+      } catch (e) {
+        console.warn('Audio output switch failed:', e);
+      }
+    }
+
+    if (audio) {
+      if (audioOutputMode === 'earpiece') {
+        audio.volume = hardwareSwitched ? 1.0 : 0.35;
+      } else {
+        audio.volume = 1.0;
+      }
+    }
+
+    if (showFeedback) {
+      if (audioOutputMode === 'earpiece') {
+        showToast(hardwareSwitched ? t('switchedToEarpiece') : t('earpieceBrowserLimit'), 'info');
+      } else {
+        showToast(t('switchedToSpeaker'), 'success');
+      }
+    }
   }
 
   function togglePlay() {
@@ -662,11 +855,29 @@
   window.t = t;
   window.renderBookmarks = renderBookmarks;
 
+  function waitTx(tx) {
+    return new Promise((resolve, reject) => {
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error || new Error('Transaction aborted'));
+    });
+  }
+
+  function toUint8Array(data) {
+    if (data instanceof ArrayBuffer) return new Uint8Array(data);
+    if (ArrayBuffer.isView(data)) return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+    if (Array.isArray(data)) return new Uint8Array(data);
+    return new Uint8Array(0);
+  }
+
   async function openShareDB() {
     return new Promise((resolve, reject) => {
       const request = indexedDB.open('speedup-share', 1);
       request.onupgradeneeded = () => {
-        request.result.createObjectStore('shared-files', { keyPath: 'timestamp' });
+        const db = request.result;
+        if (!db.objectStoreNames.contains('shared-files')) {
+          db.createObjectStore('shared-files', { keyPath: 'timestamp' });
+        }
       };
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
@@ -700,13 +911,15 @@
       store.put({
         name: file.name,
         type: file.type,
-        data: Array.from(new Uint8Array(arrayBuffer)),
+        data: arrayBuffer.slice(0),
         pinned: existing ? existing.pinned : false,
         cachedAt: Date.now()
       });
-      await tx.complete;
+      await waitTx(tx);
+
+      const readTx = db.transaction('audio-files', 'readonly');
       const all = await new Promise((res, rej) => {
-        const r = store.getAll();
+        const r = readTx.objectStore('audio-files').getAll();
         r.onsuccess = () => res(r.result);
         r.onerror = () => rej(r.error);
       });
@@ -715,7 +928,7 @@
         const toRemove = unpinned.slice(0, unpinned.length - 5);
         const tx2 = db.transaction('audio-files', 'readwrite');
         toRemove.forEach((item) => tx2.objectStore('audio-files').delete(item.name));
-        await tx2.complete;
+        await waitTx(tx2);
       }
     } catch (e) {
       console.warn('Failed to cache audio file:', e);
@@ -731,10 +944,10 @@
 
       request.onsuccess = () => {
         const cached = request.result;
-        if (cached) {
-          const uint8 = new Uint8Array(cached.data);
-          const blob = new Blob([uint8], { type: cached.type });
-          const file = new File([blob], cached.name, { type: cached.type });
+        if (cached && cached.data) {
+          const uint8 = toUint8Array(cached.data);
+          const blob = new Blob([uint8], { type: cached.type || '' });
+          const file = new File([blob], cached.name, { type: cached.type || '' });
           loadFile(file);
           showToast(cached.name, 'success');
           return;
@@ -775,6 +988,10 @@
 
   async function checkSharedFile() {
     try {
+      if (window.location.search.includes('shared=1') && window.history && window.history.replaceState) {
+        window.history.replaceState({}, document.title, window.location.pathname);
+      }
+
       const db = await openShareDB();
       const tx = db.transaction('shared-files', 'readonly');
       const store = tx.objectStore('shared-files');
@@ -784,12 +1001,15 @@
         const files = request.result;
         if (files && files.length > 0) {
           const latest = files[files.length - 1];
-          const uint8 = new Uint8Array(latest.data);
-          const blob = new Blob([uint8], { type: latest.type });
-          const file = new File([blob], latest.name, { type: latest.type });
+          const uint8 = toUint8Array(latest.data);
+          if (uint8.byteLength > 0) {
+            const name = latest.name || ('shared-' + Date.now() + '.aac');
+            const blob = new Blob([uint8], { type: latest.type || '' });
+            const file = new File([blob], name, { type: latest.type || '' });
 
-          loadFile(file);
-          showToast(latest.name, 'success');
+            await loadFile(file);
+            showToast(name, 'success');
+          }
 
           const clearTx = db.transaction('shared-files', 'readwrite');
           clearTx.objectStore('shared-files').clear();

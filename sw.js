@@ -1,4 +1,4 @@
-const CACHE_NAME = 'speedup-v8';
+const CACHE_NAME = 'speedup-v9';
 const STATIC_ASSETS = [
   './',
   './index.html',
@@ -26,34 +26,58 @@ self.addEventListener('activate', (event) => {
   self.clients.claim();
 });
 
+function extractSharedFile(formData) {
+  const keys = ['audio', 'file', 'files'];
+  for (const key of keys) {
+    const items = formData.getAll(key);
+    for (const item of items) {
+      if (item && typeof item.arrayBuffer === 'function' && item.size > 0) {
+        return item;
+      }
+    }
+  }
+  for (const value of formData.values()) {
+    if (value && typeof value.arrayBuffer === 'function' && value.size > 0) {
+      return value;
+    }
+  }
+  return null;
+}
+
+function saveSharedFile(db, record) {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('shared-files', 'readwrite');
+    const store = tx.objectStore('shared-files');
+    store.clear();
+    store.put(record);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error || new Error('Transaction aborted'));
+  });
+}
+
 self.addEventListener('fetch', (event) => {
   if (event.request.method === 'POST') {
     event.respondWith(
       (async () => {
         try {
           const formData = await event.request.formData();
-          const files = formData.getAll('audio') || formData.getAll('file') || formData.getAll('files');
+          const file = extractSharedFile(formData);
 
-          if (files && files.length > 0) {
-            const file = files[0];
+          if (file) {
             const arrayBuffer = await file.arrayBuffer();
             const db = await openShareDB();
-            const tx = db.transaction('shared-files', 'readwrite');
-            const store = tx.objectStore('shared-files');
-            await store.put({
-              name: file.name,
-              type: file.type,
-              data: Array.from(new Uint8Array(arrayBuffer)),
+            await saveSharedFile(db, {
+              name: file.name || ('shared-' + Date.now() + '.aac'),
+              type: file.type || '',
+              data: arrayBuffer,
               timestamp: Date.now()
             });
           }
         } catch (e) {
           console.warn('Share target error:', e);
         }
-        return new Response(
-          '<!DOCTYPE html><html><head><meta http-equiv="refresh" content="0;url=./"></head><body>Loading...</body></html>',
-          { headers: { 'Content-Type': 'text/html' } }
-        );
+        return Response.redirect('./?shared=1', 303);
       })()
     );
     return;
@@ -69,7 +93,8 @@ self.addEventListener('fetch', (event) => {
         }
         return response;
       }).catch(() => {
-        if (event.request.headers.get('accept').includes('text/html')) {
+        const accept = event.request.headers.get('accept') || '';
+        if (accept.includes('text/html')) {
           return caches.match('./index.html');
         }
       });
@@ -81,7 +106,10 @@ function openShareDB() {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open('speedup-share', 1);
     request.onupgradeneeded = () => {
-      request.result.createObjectStore('shared-files', { keyPath: 'timestamp' });
+      const db = request.result;
+      if (!db.objectStoreNames.contains('shared-files')) {
+        db.createObjectStore('shared-files', { keyPath: 'timestamp' });
+      }
     };
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);

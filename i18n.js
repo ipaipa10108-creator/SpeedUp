@@ -47,7 +47,7 @@ const I18N = {
     help: '說明',
     keyboardShortcuts: '鍵盤快捷鍵',
     spacePlayPause: '空白鍵：播放/暫停',
-    arrowSpeed: '左右方向鍵：調整速度',
+    arrowSpeed: '上下方向鍵：調整速度',
     mBookmark: 'M 鍵：新增標記',
     numberJump: '數字鍵 1-9：跳至對應標記',
     close: '關閉',
@@ -240,7 +240,13 @@ const I18N = {
     pin: '釘選',
     unpin: '取消釘選',
     pinned: '已釘選',
-    unpinned: '已取消釘選'
+    unpinned: '已取消釘選',
+    earpiece: '聽筒播放',
+    speaker: '喇叭（擴音）播放',
+    switchedToEarpiece: '已切換至聽筒播放',
+    switchedToSpeaker: '已切換至喇叭（擴音）播放',
+    earpieceBrowserLimit: '已切換為聽筒模式（已調降音量；若瀏覽器不支援直接切換聽筒，請由系統媒體輸出調整）',
+    decodingFallback: '正在相容轉換音檔格式...'
   },
   'en': {
     appName: 'SpeedUp',
@@ -483,7 +489,13 @@ const I18N = {
     pin: 'Pin',
     unpin: 'Unpin',
     pinned: 'Pinned',
-    unpinned: 'Unpinned'
+    unpinned: 'Unpinned',
+    earpiece: 'Earpiece',
+    speaker: 'Speaker',
+    switchedToEarpiece: 'Switched to earpiece',
+    switchedToSpeaker: 'Switched to speaker',
+    earpieceBrowserLimit: 'Earpiece mode enabled (volume lowered; use system media output if browser restricts earpiece routing)',
+    decodingFallback: 'Converting audio for compatibility...'
   }
 };
 

@@ -32,7 +32,10 @@
         {
           "name": "audio",
           "accept": [
+            "audio/*",
             "audio/aac",
+            "audio/x-aac",
+            "audio/aac-adts",
             "audio/mpeg",
             "audio/mp4",
             "audio/wav",
@@ -42,6 +45,7 @@
             "audio/x-m4a",
             "audio/x-ms-wma",
             "audio/opus",
+            "audio/3gpp",
             "video/mp4",
             "video/webm",
             ".aac",
@@ -53,7 +57,9 @@
             ".webm",
             ".m4a",
             ".wma",
-            ".opus"
+            ".opus",
+            ".3gp",
+            ".amr"
           ]
         }
       ]

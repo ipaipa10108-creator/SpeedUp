@@ -220,4 +220,5 @@
       els.convertBtn.textContent = window.t('convertBtn');
     }
   }
+  window.encodeWAV = encodeWAV;
 })();
