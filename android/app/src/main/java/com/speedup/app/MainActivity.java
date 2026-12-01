@@ -301,5 +301,20 @@ public class MainActivity extends AppCompatActivity {
             }
             return result[0];
         }
+
+        @JavascriptInterface
+        public boolean shareText(String title, String text) {
+            if (text == null || text.isEmpty()) return false;
+            runOnUiThread(() -> {
+                Intent shareIntent = new Intent(Intent.ACTION_SEND);
+                shareIntent.setType("text/plain");
+                if (title != null && !title.isEmpty()) {
+                    shareIntent.putExtra(Intent.EXTRA_SUBJECT, title);
+                }
+                shareIntent.putExtra(Intent.EXTRA_TEXT, text);
+                startActivity(Intent.createChooser(shareIntent, title != null ? title : "SpeedUp"));
+            });
+            return true;
+        }
     }
 }

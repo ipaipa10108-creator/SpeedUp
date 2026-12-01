@@ -43,6 +43,13 @@
 - **WAV 編碼**：內建 PCM 編碼器，即時轉換
 - **進度顯示**：轉換過程顯示進度百分比
 
+### AI 語音助手（點擊右上角設定齒輪啟用）
+- **多主流 AI 服務商**：可個別填入 **Gemini、OpenAI、Claude、OpenRouter** API Key（僅儲存於本機 `localStorage`）
+- **Free Tier 免費模型篩選**：Gemini 與 OpenRouter 提供「只列出免費方案模型」核取方塊，並支援線上即時重新整理模型清單
+- **Prompt 助手管理**：內建 4 組預設助手（預設語音助手、通話重點助手、會議紀要助手、學習筆記助手），並支援自由新增、編輯與刪除自訂 Prompt 助手
+- **三大核心功能**：載入音檔後於 AI 卡片顯示目前服務商與模型（如 `Gemini · gemini-2.5-flash`），一鍵執行 **顯示逐字稿**、**重點列點摘要** 與 **對話詢問**
+- **連續追問與一鍵複製／分享**：產生逐字稿或摘要後可直接輸入問題進行多輪追問，每則回覆與完整對話皆支援一鍵複製或透過系統分享（Android APK 使用原生分享選單）
+
 ### 分享支援
 - **Share Target API**：安裝 PWA 後可從 LINE 等其他 App 分享音檔直接開啟
 - **自動格式偵測與內建 AMR／ADTS 解碼**：自動讀取檔案標頭（Magic Bytes），內建 OpenCORE AMR（WASM）離線解碼器支援 **AMR-NB / AMR-WB**（包含手機通話錄音 `.amr` 與 LINE 分享的 AMR 內容 `.aac` 檔），以及原始 ADTS `.aac` 即時無損封裝為 M4A（MP4）容器播放
@@ -87,6 +94,7 @@ SpeedUp/
 ├── index.html          # PWA 主頁面
 ├── style.css           # 響應式樣式（日式明亮圓角主題）
 ├── app.js              # 核心邏輯：播放、速度、標記、歷史、格式相容處理
+├── ai.js               # AI 助手：多服務商 API、Free Tier 篩選、Prompt 管理、逐字稿／摘要／對話
 ├── converter.js        # 格式轉換：Web Audio API + lamejs
 ├── i18n.js             # 多語言系統（zh-TW / en）
 ├── sw.js               # Service Worker（離線快取、分享接收）

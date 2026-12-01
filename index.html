@@ -19,6 +19,12 @@
     <header class="header">
       <h1 class="header-title" data-i18n="appName">SpeedUp</h1>
       <div class="header-actions">
+        <button id="settings-btn" class="btn-icon" data-i18n-title="aiSettings" aria-label="AI Settings">
+          <svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="3"/>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+          </svg>
+        </button>
         <button id="lang-toggle" class="btn-icon" data-i18n-title="lang" aria-label="Toggle language">EN</button>
         <label for="file-input" class="btn-icon" data-i18n-title="openFile" aria-label="Open file">&#x1F4C2;</label>
         <input type="file" id="file-input" accept="audio/*,.aac,.mp3,.mp4,.wav,.ogg,.flac,.webm,.m4a,.wma,.opus,.3gp,.amr" hidden>
@@ -123,6 +129,38 @@
         </div>
       </section>
 
+      <section class="ai-section" id="ai-section" hidden>
+        <div class="ai-header">
+          <div class="ai-title-wrap">
+            <h2 data-i18n="aiAssistant">AI 助手</h2>
+            <button id="ai-active-badge" class="ai-model-badge" type="button" data-i18n-title="aiSettings"></button>
+          </div>
+          <div class="ai-header-actions">
+            <button id="ai-copy-all-btn" class="btn-bm-action" type="button" data-i18n-title="aiCopyAll" title="複製全部對話">&#x1F4CB;</button>
+            <button id="ai-clear-chat-btn" class="btn-bm-action btn-bm-delete" type="button" data-i18n-title="aiClearChat" title="清除對話">&#x1F5D1;</button>
+          </div>
+        </div>
+
+        <div class="ai-prompt-bar">
+          <label class="ai-prompt-label" for="ai-prompt-select" data-i18n="aiPromptSelect">選擇助手</label>
+          <select id="ai-prompt-select" class="select-format ai-prompt-select"></select>
+        </div>
+
+        <div class="ai-action-row">
+          <button id="ai-transcript-btn" class="btn-ai-action" type="button" data-i18n="aiTranscriptBtn">顯示逐字稿</button>
+          <button id="ai-summary-btn" class="btn-ai-action btn-ai-summary" type="button" data-i18n="aiSummaryBtn">重點列點摘要</button>
+          <button id="ai-chat-focus-btn" class="btn-ai-action btn-ai-chat" type="button" data-i18n="aiChatBtn">對話詢問</button>
+        </div>
+
+        <div class="ai-status" id="ai-status" hidden></div>
+        <div class="ai-messages" id="ai-messages"></div>
+
+        <form class="ai-chat-form" id="ai-chat-form">
+          <input type="text" id="ai-chat-input" class="ai-chat-input" data-i18n-placeholder="aiChatPlaceholder" placeholder="對這段音檔、逐字稿或摘要進一步提問..." autocomplete="off">
+          <button id="ai-send-btn" class="btn-ai-send" type="submit" data-i18n="aiSend">送出</button>
+        </form>
+      </section>
+
       <section class="bookmark-section" id="bookmark-section" hidden>
         <div class="bookmark-header">
           <h2 data-i18n="bookmarks">標記點</h2>
@@ -199,6 +237,67 @@
     </div>
   </div>
 
+  <div class="modal-overlay" id="settings-modal" hidden>
+    <div class="modal modal-settings">
+      <div class="modal-header">
+        <h2 data-i18n="aiSettings">AI 設定</h2>
+        <button class="btn-close" id="close-settings" type="button" data-i18n="close">&times;</button>
+      </div>
+      <div class="modal-body settings-body">
+        <div class="settings-group">
+          <label class="settings-label" data-i18n="aiProvider">AI 服務商</label>
+          <div class="provider-tabs" id="ai-provider-tabs">
+            <button type="button" class="btn-provider" data-provider="gemini">Gemini</button>
+            <button type="button" class="btn-provider" data-provider="openai">OpenAI</button>
+            <button type="button" class="btn-provider" data-provider="claude">Claude</button>
+            <button type="button" class="btn-provider" data-provider="openrouter">OpenRouter</button>
+          </div>
+        </div>
+
+        <div class="settings-group">
+          <label class="settings-label" for="ai-api-key-input" data-i18n="aiApiKey">API Key</label>
+          <div class="api-key-row">
+            <input type="password" id="ai-api-key-input" class="settings-input" data-i18n-placeholder="aiApiKeyPlaceholder" placeholder="請輸入 API Key（僅儲存在本機）" autocomplete="off">
+            <button type="button" id="ai-key-toggle" class="btn-bm-action" aria-label="Toggle API Key visibility">&#x1F441;</button>
+          </div>
+        </div>
+
+        <div class="settings-group" id="ai-free-only-row" hidden>
+          <label class="checkbox-row">
+            <input type="checkbox" id="ai-free-only-checkbox" checked>
+            <span data-i18n="aiFreeOnly">只列出免費方案模型（Free Tier）</span>
+          </label>
+        </div>
+
+        <div class="settings-group">
+          <div class="settings-label-row">
+            <label class="settings-label" for="ai-model-select" data-i18n="aiModel">使用模型</label>
+            <button type="button" id="ai-refresh-models-btn" class="btn-text-link" data-i18n="aiRefreshModels">重新整理模型清單</button>
+          </div>
+          <select id="ai-model-select" class="select-format settings-select"></select>
+        </div>
+
+        <hr class="settings-divider">
+
+        <div class="settings-group">
+          <div class="settings-label-row">
+            <label class="settings-label" data-i18n="aiPromptManage">Prompt 助手管理</label>
+            <button type="button" id="prompt-new-btn" class="btn-text-link">+ <span data-i18n="aiPromptNew">新增助手</span></button>
+          </div>
+          <select id="prompt-preset-select" class="select-format settings-select"></select>
+          <input type="text" id="prompt-name-input" class="settings-input" data-i18n-placeholder="aiPromptName" placeholder="助手名稱">
+          <textarea id="prompt-content-input" class="settings-textarea" rows="4" data-i18n-placeholder="aiPromptContent" placeholder="系統提示詞（Prompt）"></textarea>
+          <div class="prompt-actions">
+            <button type="button" id="prompt-save-btn" class="btn-prompt-save" data-i18n="aiSavePrompt">儲存助手</button>
+            <button type="button" id="prompt-delete-btn" class="btn-prompt-delete" data-i18n="aiDeletePrompt">刪除助手</button>
+          </div>
+        </div>
+
+        <button type="button" id="settings-save-btn" class="btn-settings-save" data-i18n="aiSaveSettings">儲存設定</button>
+      </div>
+    </div>
+  </div>
+
   <div class="toast-container" id="toast-container"></div>
 
   <button id="floating-mark-btn" class="floating-mark-btn" data-i18n-title="mark" aria-label="Add bookmark" hidden>&#x1F516;</button>
@@ -208,6 +307,7 @@
   <script src="i18n.js"></script>
   <script src="converter.js"></script>
   <script src="app.js"></script>
+  <script src="ai.js"></script>
   <script>
     if ('serviceWorker' in navigator && (location.protocol === 'http:' || location.protocol === 'https:')) {
       window.addEventListener('load', () => {

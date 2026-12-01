@@ -651,6 +651,9 @@
     loadBookmarksForFile(normalizedFile.name);
     addHistoryEntry(normalizedFile.name, 0);
     cacheAudioFileFromArrayBuffer(normalizedFile, arrayBuffer);
+    window.dispatchEvent(new CustomEvent('speedup:file-loaded', {
+      detail: { file: normalizedFile, name: normalizedFile.name }
+    }));
   }
 
   function onMetadataLoaded() {

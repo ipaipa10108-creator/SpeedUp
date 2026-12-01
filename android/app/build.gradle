@@ -51,6 +51,7 @@ tasks.register('syncWebAssets', Copy) {
         include 'index.html'
         include 'style.css'
         include 'app.js'
+        include 'ai.js'
         include 'converter.js'
         include 'i18n.js'
         include 'manifest.json'
