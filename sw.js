@@ -1,4 +1,4 @@
-const CACHE_NAME = 'speedup-v13';
+const CACHE_NAME = 'speedup-v14';
 const STATIC_ASSETS = [
   './',
   './index.html',
@@ -59,6 +59,11 @@ function saveSharedFile(db, record) {
 }
 
 self.addEventListener('fetch', (event) => {
+  const url = new URL(event.request.url);
+  if (url.origin !== self.location.origin) {
+    return;
+  }
+
   if (event.request.method === 'POST') {
     event.respondWith(
       (async () => {
