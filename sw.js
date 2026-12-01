@@ -1,4 +1,4 @@
-const CACHE_NAME = 'speedup-v16';
+const CACHE_NAME = 'speedup-v17';
 const STATIC_ASSETS = [
   './',
   './index.html',

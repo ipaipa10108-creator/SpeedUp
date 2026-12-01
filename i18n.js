@@ -281,7 +281,16 @@ const I18N = {
     aiPromptSaved: 'Prompt 助手已儲存',
     aiPromptDeleted: 'Prompt 助手已刪除',
     aiPromptMinOne: '至少需保留一個 Prompt 助手',
-    aiNeedAudio: '請先載入音檔'
+    aiNeedAudio: '請先載入音檔',
+    aiChatHistoryManage: 'AI 對話記錄管理',
+    aiChatCountLabel: '筆音檔對話',
+    aiChatEmpty: '尚無可匯出的 AI 對話記錄',
+    aiChatExported: '已匯出 AI 對話記錄',
+    aiChatImported: '已匯入 AI 對話記錄',
+    aiChatImportError: '無效的 AI 對話記錄檔案',
+    confirmDeleteAllAiChats: '確定要刪除所有本機儲存的 AI 對話記錄嗎？',
+    confirmDeleteHistoryWithAi: '此歷史記錄包含 AI 對話記錄，確定要一併刪除嗎？',
+    aiChatRecalled: '已喚回此音檔的 AI 對話記錄'
   },
   'en': {
     appName: 'SpeedUp',
@@ -565,7 +574,16 @@ const I18N = {
     aiPromptSaved: 'Prompt assistant saved',
     aiPromptDeleted: 'Prompt assistant deleted',
     aiPromptMinOne: 'At least one prompt assistant is required',
-    aiNeedAudio: 'Please load an audio file first'
+    aiNeedAudio: 'Please load an audio file first',
+    aiChatHistoryManage: 'AI Chat History',
+    aiChatCountLabel: 'saved chats',
+    aiChatEmpty: 'No AI chat history to export',
+    aiChatExported: 'AI chat history exported',
+    aiChatImported: 'AI chat history imported',
+    aiChatImportError: 'Invalid AI chat history file',
+    confirmDeleteAllAiChats: 'Delete all locally saved AI chat history?',
+    confirmDeleteHistoryWithAi: 'This history entry has saved AI chat messages. Delete both?',
+    aiChatRecalled: 'Recalled saved AI conversation for this file'
   }
 };
 

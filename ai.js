@@ -98,6 +98,10 @@
     promptContentInput: $('#prompt-content-input'),
     promptSaveBtn: $('#prompt-save-btn'),
     promptDeleteBtn: $('#prompt-delete-btn'),
+    aiChatCount: $('#ai-chat-count'),
+    aiExportChatsBtn: $('#ai-export-chats-btn'),
+    aiImportChatsInput: $('#ai-import-chats-input'),
+    aiDeleteChatsBtn: $('#ai-delete-chats-btn'),
     settingsSaveBtn: $('#settings-save-btn'),
     aiSection: $('#ai-section'),
     aiActiveBadge: $('#ai-active-badge'),
@@ -114,6 +118,8 @@
     aiSendBtn: $('#ai-send-btn')
   };
 
+  const STORAGE_CHATS_KEY = 'speedup-ai-chats';
+
   let settings = loadSettings();
   let prompts = loadPrompts();
   let editingProvider = settings.activeProvider || 'gemini';
@@ -123,6 +129,165 @@
   let currentTranscript = '';
   let chatHistory = [];
   let isBusy = false;
+
+  function loadAllChats() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(STORAGE_CHATS_KEY) || '{}');
+      return saved && typeof saved === 'object' ? saved : {};
+    } catch (e) {
+      return {};
+    }
+  }
+
+  function saveAllChats(all) {
+    try {
+      localStorage.setItem(STORAGE_CHATS_KEY, JSON.stringify(all));
+    } catch (e) {
+      console.warn('Failed to persist AI chats:', e);
+    }
+    if (typeof window.renderHistory === 'function') {
+      window.renderHistory();
+    }
+    updateChatCountLabel();
+  }
+
+  function saveCurrentChat() {
+    if (!currentFileName) return;
+    const all = loadAllChats();
+    if (chatHistory.length === 0 && !currentTranscript) {
+      delete all[currentFileName];
+    } else {
+      all[currentFileName] = {
+        transcript: currentTranscript || '',
+        messages: chatHistory.slice(),
+        updatedAt: Date.now()
+      };
+    }
+    saveAllChats(all);
+  }
+
+  function loadChatForFile(fileName) {
+    currentFileName = fileName || '';
+    const all = loadAllChats();
+    const entry = currentFileName ? all[currentFileName] : null;
+    if (entry && Array.isArray(entry.messages)) {
+      currentTranscript = entry.transcript || '';
+      chatHistory = entry.messages.slice();
+    } else {
+      currentTranscript = '';
+      chatHistory = [];
+    }
+    renderMessages();
+  }
+
+  function deleteChatForFile(fileName) {
+    if (!fileName) return;
+    const all = loadAllChats();
+    if (all[fileName]) {
+      delete all[fileName];
+      saveAllChats(all);
+    }
+    if (fileName === currentFileName) {
+      currentTranscript = '';
+      chatHistory = [];
+      renderMessages();
+      syncAiSectionVisibility();
+    }
+  }
+
+  function updateChatCountLabel() {
+    if (!els.aiChatCount) return;
+    const count = Object.keys(loadAllChats()).length;
+    els.aiChatCount.textContent = count + ' ' + (window.t('aiChatCountLabel') || '筆音檔對話');
+  }
+
+  function exportAllChats() {
+    const all = loadAllChats();
+    const keys = Object.keys(all);
+    if (keys.length === 0) {
+      window.showToast(window.t('aiChatEmpty') || '尚無可匯出的 AI 對話記錄', 'info');
+      return;
+    }
+    const payload = {
+      app: 'SpeedUp',
+      exportedAt: new Date().toISOString(),
+      chats: all
+    };
+    const json = JSON.stringify(payload, null, 2);
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'speedup-ai-chats-' + new Date().toISOString().slice(0, 10) + '.json';
+    a.click();
+    URL.revokeObjectURL(url);
+    window.showToast(window.t('aiChatExported') || '已匯出 AI 對話記錄', 'success');
+  }
+
+  function importChatsFromFile(e) {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      try {
+        const parsed = JSON.parse(ev.target.result);
+        const incoming = parsed && parsed.chats && typeof parsed.chats === 'object' ? parsed.chats : parsed;
+        if (!incoming || typeof incoming !== 'object' || Array.isArray(incoming)) {
+          window.showToast(window.t('aiChatImportError') || '無效的 AI 對話記錄檔案', 'error');
+          return;
+        }
+        const all = loadAllChats();
+        let importedCount = 0;
+        Object.keys(incoming).forEach((fileName) => {
+          const entry = incoming[fileName];
+          if (entry && Array.isArray(entry.messages) && entry.messages.length > 0) {
+            all[fileName] = {
+              transcript: entry.transcript || '',
+              messages: entry.messages,
+              updatedAt: entry.updatedAt || Date.now()
+            };
+            importedCount++;
+            if (typeof window.addHistoryEntry === 'function') {
+              const hist = JSON.parse(localStorage.getItem('speedup-history') || '[]');
+              if (!hist.some((h) => h.name === fileName)) {
+                window.addHistoryEntry(fileName, 0);
+              }
+            }
+          }
+        });
+        if (importedCount === 0) {
+          window.showToast(window.t('aiChatImportError') || '無效的 AI 對話記錄檔案', 'error');
+          return;
+        }
+        saveAllChats(all);
+        if (currentFileName && all[currentFileName]) {
+          loadChatForFile(currentFileName);
+        }
+        window.showToast((window.t('aiChatImported') || '已匯入 AI 對話記錄') + ' (' + importedCount + ')', 'success');
+      } catch (err) {
+        window.showToast(window.t('aiChatImportError') || '無效的 AI 對話記錄檔案', 'error');
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  }
+
+  function deleteAllChats() {
+    const all = loadAllChats();
+    if (Object.keys(all).length === 0) {
+      window.showToast(window.t('aiChatEmpty') || '尚無可刪除的 AI 對話記錄', 'info');
+      return;
+    }
+    if (!confirm(window.t('confirmDeleteAllAiChats') || '確定要刪除所有本機儲存的 AI 對話記錄嗎？')) {
+      return;
+    }
+    currentTranscript = '';
+    chatHistory = [];
+    renderMessages();
+    saveAllChats({});
+    syncAiSectionVisibility();
+    window.showToast(window.t('deleted') || '已刪除', 'success');
+  }
 
   function loadCachedModels() {
     try {
@@ -328,17 +493,29 @@
     });
 
     els.aiClearChatBtn.addEventListener('click', () => {
-      chatHistory = [];
-      renderMessages();
-    });
-
-    window.addEventListener('speedup:file-loaded', (e) => {
-      const name = e.detail && e.detail.name ? e.detail.name : '';
-      if (name !== currentFileName) {
-        currentFileName = name;
+      if (chatHistory.length === 0) return;
+      if (confirm(window.t('confirmDeleteHistoryWithAi') || '確定要清除此音檔的 AI 對話記錄嗎？')) {
         currentTranscript = '';
         chatHistory = [];
         renderMessages();
+        saveCurrentChat();
+      }
+    });
+
+    if (els.aiExportChatsBtn) {
+      els.aiExportChatsBtn.addEventListener('click', exportAllChats);
+    }
+    if (els.aiImportChatsInput) {
+      els.aiImportChatsInput.addEventListener('change', importChatsFromFile);
+    }
+    if (els.aiDeleteChatsBtn) {
+      els.aiDeleteChatsBtn.addEventListener('click', deleteAllChats);
+    }
+
+    window.addEventListener('speedup:file-loaded', (e) => {
+      const name = e.detail && e.detail.name ? e.detail.name : '';
+      if (name) {
+        loadChatForFile(name);
       }
       syncAiSectionVisibility();
     });
@@ -350,6 +527,7 @@
     renderProviderPanel();
     renderPromptSelectors();
     renderPromptEditor();
+    updateChatCountLabel();
     els.settingsModal.hidden = false;
   }
 
@@ -543,16 +721,21 @@
   function syncAiSectionVisibility() {
     const file = typeof window.getCurrentFile === 'function' ? window.getCurrentFile() : null;
     const configured = hasActiveApiKey();
+    const hasRecalledChat = chatHistory.length > 0;
     if (els.aiSection) {
-      els.aiSection.hidden = !(configured && file);
+      els.aiSection.hidden = !((configured && (file || currentFileName)) || hasRecalledChat);
     }
     if (els.settingsBtn) {
       els.settingsBtn.classList.toggle('ai-configured', configured);
     }
-    if (els.aiActiveBadge && configured) {
-      const provName = PROVIDERS[settings.activeProvider].name;
-      const modelId = settings.models[settings.activeProvider] || PROVIDERS[settings.activeProvider].defaultModel;
-      els.aiActiveBadge.textContent = provName + ' · ' + modelId;
+    if (els.aiActiveBadge) {
+      if (configured) {
+        const provName = PROVIDERS[settings.activeProvider].name;
+        const modelId = settings.models[settings.activeProvider] || PROVIDERS[settings.activeProvider].defaultModel;
+        els.aiActiveBadge.textContent = provName + ' · ' + modelId;
+      } else {
+        els.aiActiveBadge.textContent = window.t('aiSettings');
+      }
     }
   }
 
@@ -756,8 +939,10 @@
       openSettingsModal();
       return;
     }
-    const file = typeof window.getCurrentFile === 'function' ? window.getCurrentFile() : null;
-    if (!file) {
+    const rawFile = typeof window.getCurrentFile === 'function' ? window.getCurrentFile() : null;
+    const file = (rawFile && rawFile.name === currentFileName) ? rawFile : null;
+    const hasContext = !!(currentTranscript || chatHistory.length > 0);
+    if (!file && (!hasContext || type === 'transcript')) {
       window.showToast(window.t('aiNeedAudio'), 'info');
       return;
     }
@@ -805,7 +990,7 @@
           currentTranscript = reply;
         }
       } else if (provider === 'openai') {
-        const transcript = await ensureTranscriptForTextProvider(file);
+        const transcript = file ? await ensureTranscriptForTextProvider(file) : currentTranscript;
         if (type === 'transcript') {
           reply = transcript;
         } else {
@@ -819,7 +1004,7 @@
           });
         }
       } else if (provider === 'claude') {
-        const transcript = await ensureTranscriptForTextProvider(file);
+        const transcript = file ? await ensureTranscriptForTextProvider(file) : currentTranscript;
         if (type === 'transcript') {
           reply = transcript;
         } else {
@@ -833,7 +1018,7 @@
         }
       } else if (provider === 'openrouter') {
         let openRouterAudioErr = '';
-        if (!currentTranscript) {
+        if (file && !currentTranscript) {
           try {
             const base64 = await fileToBase64(file);
             const fmt = (file.type || '').includes('mp3') || (file.type || '').includes('mpeg') ? 'mp3' : 'wav';
@@ -876,7 +1061,7 @@
           }
         }
         if (!reply) {
-          const transcript = await ensureTranscriptForTextProvider(file, openRouterAudioErr);
+          const transcript = file ? await ensureTranscriptForTextProvider(file, openRouterAudioErr) : currentTranscript;
           if (type === 'transcript') {
             reply = transcript;
           } else {
@@ -902,6 +1087,7 @@
         meta: PROVIDERS[provider].name + ' · ' + model
       });
       renderMessages();
+      saveCurrentChat();
     } catch (err) {
       console.error('AI error:', err);
       chatHistory.push({
@@ -920,7 +1106,7 @@
   function buildTextProviderMessages(transcript) {
     return chatHistory.map((m, idx) => {
       let text = m.internalPrompt || m.content;
-      if (idx === 0) {
+      if (idx === 0 && transcript) {
         text = '【音檔逐字稿】\n' + transcript + '\n\n【使用者需求】\n' + text;
       }
       return { role: m.role, content: text };
@@ -1010,6 +1196,22 @@
     div.textContent = str == null ? '' : String(str);
     return div.innerHTML;
   }
+
+  window.getAiChatCountForFile = function(fileName) {
+    const all = loadAllChats();
+    const entry = fileName ? all[fileName] : null;
+    return entry && Array.isArray(entry.messages) ? entry.messages.length : 0;
+  };
+
+  window.deleteAiChatForFile = deleteChatForFile;
+
+  window.openAiChatForFile = function(fileName) {
+    loadChatForFile(fileName);
+    syncAiSectionVisibility();
+    if (els.aiSection && !els.aiSection.hidden) {
+      els.aiSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  };
 
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', init);

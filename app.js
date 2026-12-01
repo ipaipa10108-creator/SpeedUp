@@ -1121,6 +1121,19 @@
     renderHistory();
   }
 
+  function getAiChatCount(fileName) {
+    if (typeof window.getAiChatCountForFile === 'function') {
+      return window.getAiChatCountForFile(fileName);
+    }
+    try {
+      const all = JSON.parse(localStorage.getItem('speedup-ai-chats') || '{}');
+      const entry = all[fileName];
+      return entry && Array.isArray(entry.messages) ? entry.messages.length : 0;
+    } catch (e) {
+      return 0;
+    }
+  }
+
   function renderHistory() {
     if (!els.historyList) return;
     const history = JSON.parse(localStorage.getItem('speedup-history') || '[]');
@@ -1131,11 +1144,15 @@
     els.historyList.innerHTML = history.map((h, i) => {
       const ago = timeAgo(h.lastOpened);
       const dur = h.duration ? formatTime(h.duration) : '';
+      const aiCount = getAiChatCount(h.name);
+      const aiBadge = aiCount > 0
+        ? ' <span class="history-ai-badge">&#x1F4AC; AI (' + aiCount + ')</span>'
+        : '';
       return '<div class="history-item" data-index="' + i + '">' +
         '<span class="history-icon">&#x1F3B5;</span>' +
         '<div class="history-info">' +
           '<div class="history-name">' + escapeHtml(h.name) + '</div>' +
-          '<div class="history-detail">' + dur + ' &middot; ' + ago + '</div>' +
+          '<div class="history-detail">' + (dur ? dur + ' &middot; ' : '') + ago + aiBadge + '</div>' +
         '</div>' +
         '<button class="history-pin" data-name="' + escapeHtml(h.name) + '" title="' + (t('pin') || '釘選') + '">&#x1F4CC;</button>' +
         '<button class="history-delete" data-index="' + i + '" title="' + t('delete') + '">&#x2715;</button>' +
@@ -1164,6 +1181,17 @@
         e.stopPropagation();
         const idx = parseInt(el.dataset.index);
         const h = JSON.parse(localStorage.getItem('speedup-history') || '[]');
+        const target = h[idx];
+        if (!target) return;
+        const hasAi = getAiChatCount(target.name) > 0;
+        if (hasAi) {
+          if (!confirm(t('confirmDeleteHistoryWithAi') || '此歷史記錄包含 AI 對話記錄，確定要一併刪除嗎？')) {
+            return;
+          }
+          if (typeof window.deleteAiChatForFile === 'function') {
+            window.deleteAiChatForFile(target.name);
+          }
+        }
         h.splice(idx, 1);
         localStorage.setItem('speedup-history', JSON.stringify(h));
         renderHistory();
@@ -1172,7 +1200,15 @@
   }
 
   function clearAllHistory() {
-    if (confirm(t('confirmClearHistory') || '確定要清除所有歷史記錄嗎？')) {
+    const history = JSON.parse(localStorage.getItem('speedup-history') || '[]');
+    const hasAnyAi = history.some((item) => getAiChatCount(item.name) > 0);
+    const msg = hasAnyAi
+      ? (t('confirmDeleteHistoryWithAi') || '歷史記錄包含 AI 對話記錄，確定要一併清除嗎？')
+      : (t('confirmClearHistory') || '確定要清除所有歷史記錄嗎？');
+    if (confirm(msg)) {
+      if (hasAnyAi && typeof window.deleteAiChatForFile === 'function') {
+        history.forEach((item) => window.deleteAiChatForFile(item.name));
+      }
       localStorage.setItem('speedup-history', '[]');
       renderHistory();
       showToast(t('deleted') || '已清除', 'success');
@@ -1267,6 +1303,8 @@
   window.showToast = showToast;
   window.t = t;
   window.renderBookmarks = renderBookmarks;
+  window.renderHistory = renderHistory;
+  window.addHistoryEntry = addHistoryEntry;
 
   function waitTx(tx) {
     return new Promise((resolve, reject) => {
@@ -1365,10 +1403,24 @@
           showToast(cached.name, 'success');
           return;
         }
+        if (getAiChatCount(fileName) > 0 && typeof window.openAiChatForFile === 'function') {
+          els.fileName.textContent = fileName;
+          els.fileStatus.textContent = t('aiChatRecalled') || '已喚回此音檔的 AI 對話記錄';
+          window.openAiChatForFile(fileName);
+          showToast(t('aiChatRecalled') || '已喚回此音檔的 AI 對話記錄', 'success');
+          return;
+        }
         showToast(t('fileNotCached') || '檔案未快取，請先開啟一次此音檔', 'info');
       };
 
       request.onerror = () => {
+        if (getAiChatCount(fileName) > 0 && typeof window.openAiChatForFile === 'function') {
+          els.fileName.textContent = fileName;
+          els.fileStatus.textContent = t('aiChatRecalled') || '已喚回此音檔的 AI 對話記錄';
+          window.openAiChatForFile(fileName);
+          showToast(t('aiChatRecalled') || '已喚回此音檔的 AI 對話記錄', 'success');
+          return;
+        }
         showToast(t('fileNotCached') || '檔案未快取，請先開啟一次此音檔', 'info');
       };
     } catch (e) {

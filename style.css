@@ -1717,3 +1717,59 @@ kbd {
 .btn-settings-save:hover {
   background: var(--accent-hover);
 }
+
+/* History AI chat badge & Settings AI chat data actions */
+.history-ai-badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 8px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #467853;
+  background: var(--success-soft);
+  border-radius: var(--radius-pill);
+}
+
+.settings-hint {
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+.ai-data-actions {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.btn-data-action {
+  height: 38px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all var(--transition);
+}
+
+.btn-data-action:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.btn-data-danger {
+  color: var(--accent);
+  border-color: rgba(224, 122, 95, 0.35);
+  background: #fff6f3;
+}
+
+.btn-data-danger:hover {
+  background: var(--accent);
+  color: #fff;
+}

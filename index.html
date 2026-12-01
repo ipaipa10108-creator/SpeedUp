@@ -293,6 +293,21 @@
           </div>
         </div>
 
+        <hr class="settings-divider">
+
+        <div class="settings-group">
+          <div class="settings-label-row">
+            <label class="settings-label" data-i18n="aiChatHistoryManage">AI 對話記錄管理</label>
+            <span class="settings-hint" id="ai-chat-count"></span>
+          </div>
+          <div class="ai-data-actions">
+            <button type="button" id="ai-export-chats-btn" class="btn-data-action" data-i18n="export">匯出</button>
+            <label for="ai-import-chats-input" class="btn-data-action" data-i18n="import">匯入</label>
+            <input type="file" id="ai-import-chats-input" accept=".json" hidden>
+            <button type="button" id="ai-delete-chats-btn" class="btn-data-action btn-data-danger" data-i18n="delete">刪除</button>
+          </div>
+        </div>
+
         <button type="button" id="settings-save-btn" class="btn-settings-save" data-i18n="aiSaveSettings">儲存設定</button>
       </div>
     </div>
