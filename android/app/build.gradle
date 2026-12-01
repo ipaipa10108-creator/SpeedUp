@@ -7,12 +7,12 @@ def computedVersionName = "1.0.${computedVersionCode}"
 
 android {
     namespace 'com.speedup.app'
-    compileSdk 35
+    compileSdk 34
 
     defaultConfig {
         applicationId "com.speedup.app"
         minSdk 24
-        targetSdk 35
+        targetSdk 34
         versionCode computedVersionCode
         versionName computedVersionName
     }
@@ -41,6 +41,11 @@ android {
     }
 }
 
+configurations.configureEach {
+    exclude group: 'org.jetbrains.kotlin', module: 'kotlin-stdlib-jdk7'
+    exclude group: 'org.jetbrains.kotlin', module: 'kotlin-stdlib-jdk8'
+}
+
 tasks.register('syncWebAssets', Copy) {
     from("${project.rootDir}/..") {
         include 'index.html'
@@ -58,7 +63,6 @@ tasks.register('syncWebAssets', Copy) {
 preBuild.dependsOn(syncWebAssets)
 
 dependencies {
-    implementation platform('org.jetbrains.kotlin:kotlin-bom:1.8.22')
     implementation 'androidx.appcompat:appcompat:1.7.0'
     implementation 'androidx.webkit:webkit:1.12.1'
 }
