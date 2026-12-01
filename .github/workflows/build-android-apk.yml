@@ -1,0 +1,67 @@
+name: Build Android Release APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Build Release APK
+        working-directory: android
+        run: gradle assembleRelease --no-daemon
+
+      - name: Prepare release APK
+        run: |
+          mkdir -p dist
+          cp android/app/build/outputs/apk/release/app-release.apk dist/SpeedUp-release.apk
+          ls -lh dist/SpeedUp-release.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SpeedUp-release-apk
+          path: dist/SpeedUp-release.apk
+
+      - name: Publish to GitHub Release (latest)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          SHORT_SHA="${GITHUB_SHA::7}"
+          NOTES="自動建置版本（commit \`${SHORT_SHA}\`，build #${GITHUB_RUN_NUMBER}）。
+
+          ### 安裝說明
+          - 下載下方 \`SpeedUp-release.apk\` 並安裝即可使用。
+          - 相較於純網頁／PWA 版本，Android APK 內建原生 \`AudioManager\` 橋接，**支援實體聽筒與喇叭（擴音）切換**，並支援從 LINE 直接分享音檔開啟。"
+          if gh release view latest >/dev/null 2>&1; then
+            gh release upload latest dist/SpeedUp-release.apk --clobber
+            gh release edit latest \
+              --title "SpeedUp 最新版 Release APK (v1.0.${GITHUB_RUN_NUMBER})" \
+              --notes "$NOTES" \
+              --target main
+          else
+            gh release create latest dist/SpeedUp-release.apk \
+              --title "SpeedUp 最新版 Release APK (v1.0.${GITHUB_RUN_NUMBER})" \
+              --notes "$NOTES" \
+              --target main
+          fi

@@ -729,8 +729,21 @@
     showToast(t('errorLoading'), 'error');
   }
 
+  function isAndroidApp() {
+    return !!(window.SpeedUpAndroid && typeof window.SpeedUpAndroid.setAudioOutput === 'function');
+  }
+
   function initAudioOutput() {
     updateAudioOutputButtons();
+    if (isAndroidApp()) {
+      try {
+        window.SpeedUpAndroid.setAudioOutput(audioOutputMode);
+        if (audio) audio.volume = 1.0;
+        return;
+      } catch (e) {
+        console.warn('Native audio output init failed:', e);
+      }
+    }
     if (audio) {
       audio.volume = audioOutputMode === 'earpiece' ? 0.35 : 1.0;
     }
@@ -755,8 +768,18 @@
     updateAudioOutputButtons();
 
     let hardwareSwitched = false;
-    const canSetSink = audio && typeof audio.setSinkId === 'function';
 
+    // 1. Native Android APK bridge (true physical earpiece / speaker switching via AudioManager)
+    if (isAndroidApp()) {
+      try {
+        hardwareSwitched = !!window.SpeedUpAndroid.setAudioOutput(audioOutputMode);
+      } catch (e) {
+        console.warn('Native audio output switch failed:', e);
+      }
+    }
+
+    // 2. Desktop / supporting browsers via HTMLMediaElement.setSinkId
+    const canSetSink = !hardwareSwitched && audio && typeof audio.setSinkId === 'function';
     if (canSetSink && navigator.mediaDevices && typeof navigator.mediaDevices.enumerateDevices === 'function') {
       try {
         let devices = await navigator.mediaDevices.enumerateDevices();
@@ -800,18 +823,39 @@
 
     if (showFeedback) {
       if (audioOutputMode === 'earpiece') {
-        showToast(hardwareSwitched ? t('switchedToEarpiece') : t('earpieceBrowserLimit'), 'info');
+        showToast(hardwareSwitched ? t('switchedToEarpiece') : t('earpieceBrowserLimit'), hardwareSwitched ? 'success' : 'info');
       } else {
         showToast(t('switchedToSpeaker'), 'success');
       }
     }
   }
 
+  window.loadSharedBase64Audio = async function(name, mimeType, base64Data) {
+    try {
+      const binary = atob(base64Data);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) {
+        bytes[i] = binary.charCodeAt(i);
+      }
+      const safeName = name || ('shared-' + Date.now() + '.aac');
+      const blob = new Blob([bytes], { type: mimeType || '' });
+      const file = new File([blob], safeName, { type: mimeType || '' });
+      await loadFile(file);
+      showToast(safeName, 'success');
+    } catch (e) {
+      console.warn('Failed to load native shared audio:', e);
+      showToast(t('errorLoading'), 'error');
+    }
+  };
+
   function togglePlay() {
     if (!audio.src) return;
     if (isPlaying) {
       audio.pause();
     } else {
+      if (isAndroidApp()) {
+        try { window.SpeedUpAndroid.setAudioOutput(audioOutputMode); } catch (e) {}
+      }
       audio.play().catch(() => {
         showToast(t('errorLoading'), 'error');
       });

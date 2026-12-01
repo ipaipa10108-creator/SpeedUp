@@ -245,7 +245,7 @@ const I18N = {
     speaker: '喇叭（擴音）播放',
     switchedToEarpiece: '已切換至聽筒播放',
     switchedToSpeaker: '已切換至喇叭（擴音）播放',
-    earpieceBrowserLimit: '已切換為聽筒模式（已調降音量；若瀏覽器不支援直接切換聽筒，請由系統媒體輸出調整）',
+    earpieceBrowserLimit: '網頁／PWA 無法切換實體聽筒（已調降音量；安裝 Android APK 即可使用實體聽筒）',
     decodingFallback: '正在相容轉換音檔格式...'
   },
   'en': {
@@ -494,7 +494,7 @@ const I18N = {
     speaker: 'Speaker',
     switchedToEarpiece: 'Switched to earpiece',
     switchedToSpeaker: 'Switched to speaker',
-    earpieceBrowserLimit: 'Earpiece mode enabled (volume lowered; use system media output if browser restricts earpiece routing)',
+    earpieceBrowserLimit: 'Browser/PWA cannot route to earpiece (volume lowered; install Android APK for physical earpiece)',
     decodingFallback: 'Converting audio for compatibility...'
   }
 };

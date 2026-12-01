@@ -2,16 +2,19 @@
 
 輕量級音檔速度控制 PWA 網頁應用，支援手機、平板快速操作。無需安裝，打開瀏覽器即可使用。
 
-## 線上使用
+## 線上使用與下載
 
-**https://ipaipa10108-creator.github.io/SpeedUp/**
+- **網頁 / PWA 版**：**https://ipaipa10108-creator.github.io/SpeedUp/**（免安裝，打開瀏覽器即可使用）
+- **Android APK 版**：前往 **[GitHub Releases 最新版](https://github.com/ipaipa10108-creator/SpeedUp/releases/latest)** 下載 `SpeedUp-release.apk`（每次更新 `main` 分支時由 GitHub Actions 自動建置發布）
+
+> **PWA 與 Android APK 差異**：兩者擁有完全一致的介面與功能；因行動瀏覽器系統限制，僅 **Android APK** 支援切換至手機**實體聽筒**播放，網頁／PWA 版點擊聽筒鍵時會改以調降音量作為替代模式。
 
 ## 功能特色
 
 ### 播放控制
 - **速度調整**：0.25x ~ 4x，提供 9 個預設速度按鈕 + 滑桿微調
 - **播放/暫停/停止**：直覺的大按鈕操作
-- **聽筒 / 喇叭（擴音）切換**：中央播放控制列提供聽筒與喇叭（擴音）圖示按鈕，支援 `setSinkId` 音訊輸出裝置切換；若行動瀏覽器限制硬體聽筒路由，會自動切換為低音量聽筒模式並提示
+- **聽筒 / 喇叭（擴音）切換**：中央播放控制列提供聽筒與喇叭（擴音）圖示按鈕；Android APK 版透過原生 `AudioManager` 切換手機實體聽筒與擴音，網頁／PWA 版則在瀏覽器不支援時改以低音量模式提示
 - **進度條拖曳**：直接點擊或拖曳進度條跳轉
 - **手動時間輸入**：輸入 分:秒.0.1秒 精確跳轉到指定位置
 - **跳轉按鈕**：<< / >> 按鈕快速前進後退，可自訂間隔（1s~60s）
@@ -94,6 +97,9 @@ SpeedUp/
 └── lib/
     ├── lame.min.js     # MP3 編碼器（純 JS）
     └── amr.wasm.js     # AMR-NB / AMR-WB 解碼器（OpenCORE AMR WASM）
+├── android/            # Android WebView 原生外殼（AudioManager 實體聽筒切換 + 分享接收）
+└── .github/workflows/
+    └── build-android-apk.yml  # 每次推送至 main 自動建置並發布 Release APK
 ```
 
 ## 本地開發

@@ -1,0 +1,63 @@
+plugins {
+    id 'com.android.application'
+}
+
+def computedVersionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInteger()
+def computedVersionName = "1.0.${computedVersionCode}"
+
+android {
+    namespace 'com.speedup.app'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "com.speedup.app"
+        minSdk 24
+        targetSdk 35
+        versionCode computedVersionCode
+        versionName computedVersionName
+    }
+
+    signingConfigs {
+        release {
+            storeFile file("speedup-release.jks")
+            storePassword System.getenv("ANDROID_KEYSTORE_PASSWORD") ?: "speedup-release-pass"
+            keyAlias System.getenv("ANDROID_KEY_ALIAS") ?: "speedup"
+            keyPassword System.getenv("ANDROID_KEY_PASSWORD") ?: "speedup-release-pass"
+        }
+    }
+
+    buildTypes {
+        release {
+            signingConfig signingConfigs.release
+            minifyEnabled false
+            shrinkResources false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+tasks.register('syncWebAssets', Copy) {
+    from("${project.rootDir}/..") {
+        include 'index.html'
+        include 'style.css'
+        include 'app.js'
+        include 'converter.js'
+        include 'i18n.js'
+        include 'manifest.json'
+        include 'icons/**'
+        include 'lib/**'
+    }
+    into("${projectDir}/src/main/assets/www")
+}
+
+preBuild.dependsOn(syncWebAssets)
+
+dependencies {
+    implementation 'androidx.appcompat:appcompat:1.7.0'
+    implementation 'androidx.webkit:webkit:1.12.1'
+}
