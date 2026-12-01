@@ -429,12 +429,18 @@
         models = (data.data || []).map((m) => {
           const isFree = (m.id && m.id.endsWith(':free')) ||
             (m.pricing && String(m.pricing.prompt) === '0' && String(m.pricing.completion) === '0');
+          const inputMods = (m.architecture && Array.isArray(m.architecture.input_modalities))
+            ? m.architecture.input_modalities
+            : [];
+          const supportsAudio = inputMods.includes('audio') || /gemini|audio|omni|voxtral/i.test(m.id || '');
+          const audioTag = supportsAudio ? '🎙️ ' : '';
           return {
             id: m.id,
-            label: (m.name || m.id) + (isFree && !(m.name || '').includes('free') ? ' (Free)' : ''),
-            isFree
+            label: audioTag + (m.name || m.id) + (isFree && !(m.name || '').toLowerCase().includes('free') ? ' (Free)' : ''),
+            isFree,
+            supportsAudio
           };
-        });
+        }).sort((a, b) => Number(b.supportsAudio) - Number(a.supportsAudio));
       } else if (provider === 'openai') {
         if (!apiKey) throw new Error('Missing OpenAI API Key');
         const res = await fetch('https://api.openai.com/v1/models', {
@@ -644,7 +650,35 @@
     return text;
   }
 
-  async function ensureTranscriptForTextProvider(file) {
+  async function pickWorkingGeminiModel(apiKey) {
+    const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models?key=' + encodeURIComponent(apiKey));
+    if (!res.ok) return null;
+    const data = await res.json();
+    const candidates = (data.models || [])
+      .filter((m) => (m.supportedGenerationMethods || []).includes('generateContent'))
+      .map((m) => (m.name || '').replace(/^models\//, ''))
+      .filter((id) => /^gemini-/i.test(id));
+    return candidates.find((id) => /flash-lite|flash/i.test(id)) || candidates[0] || null;
+  }
+
+  async function callGeminiWithAutoFallback(opts) {
+    try {
+      return await callGemini(opts);
+    } catch (e) {
+      if (e && /HTTP 404/.test(e.message || '')) {
+        const discovered = await pickWorkingGeminiModel(opts.apiKey);
+        if (discovered && discovered !== opts.model) {
+          settings.models.gemini = discovered;
+          saveSettingsToStorage();
+          syncAiSectionVisibility();
+          return await callGemini(Object.assign({}, opts, { model: discovered }));
+        }
+      }
+      throw e;
+    }
+  }
+
+  async function ensureTranscriptForTextProvider(file, openRouterAudioErr) {
     if (currentTranscript) return currentTranscript;
 
     if (settings.keys.openai) {
@@ -654,7 +688,7 @@
     }
     if (settings.keys.gemini) {
       setBusy(true, '正在透過 Gemini 辨識語音...');
-      currentTranscript = await callGemini({
+      currentTranscript = await callGeminiWithAutoFallback({
         apiKey: settings.keys.gemini,
         model: settings.models.gemini || PROVIDERS.gemini.defaultModel,
         systemPrompt: '你是精準的語音轉文字助手。',
@@ -662,6 +696,9 @@
         messages: [{ role: 'user', content: '請將這段音檔完整轉錄為繁體中文逐字稿，適度分段並加上標點符號。' }]
       });
       return currentTranscript;
+    }
+    if (openRouterAudioErr) {
+      throw new Error('所選的 OpenRouter 模型不支援直接讀取音檔（' + openRouterAudioErr + '）。請在設定中改選標有 🎙️ 的語音模型，或同時填入 Gemini／OpenAI API Key 協助轉錄。');
     }
     throw new Error('目前選擇的模型無法直接讀取原始音檔，請同時在設定中填入 Gemini 或 OpenAI API Key 協助語音轉文字。');
   }
@@ -711,7 +748,7 @@
           }
           return { role: m.role, content: text };
         });
-        reply = await callGemini({
+        reply = await callGeminiWithAutoFallback({
           apiKey,
           model,
           systemPrompt: preset.content,
@@ -749,11 +786,27 @@
           });
         }
       } else if (provider === 'openrouter') {
-        const isGeminiOnOR = /gemini/i.test(model);
-        if (isGeminiOnOR && !currentTranscript && type !== 'chat') {
+        let openRouterAudioErr = '';
+        if (!currentTranscript) {
           try {
             const base64 = await fileToBase64(file);
             const fmt = (file.type || '').includes('mp3') || (file.type || '').includes('mpeg') ? 'mp3' : 'wav';
+            const orMessages = [{ role: 'system', content: preset.content }];
+            for (let i = 0; i < chatHistory.length; i++) {
+              const m = chatHistory[i];
+              const text = m.internalPrompt || m.content;
+              if (i === 0) {
+                orMessages.push({
+                  role: 'user',
+                  content: [
+                    { type: 'text', text: text },
+                    { type: 'input_audio', input_audio: { data: base64, format: fmt } }
+                  ]
+                });
+              } else {
+                orMessages.push({ role: m.role, content: text });
+              }
+            }
             const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
               method: 'POST',
               headers: {
@@ -762,31 +815,22 @@
                 'HTTP-Referer': window.location.origin,
                 'X-Title': 'SpeedUp'
               },
-              body: JSON.stringify({
-                model,
-                messages: [
-                  { role: 'system', content: preset.content },
-                  {
-                    role: 'user',
-                    content: [
-                      { type: 'text', text: promptInstruction },
-                      { type: 'input_audio', input_audio: { data: base64, format: fmt } }
-                    ]
-                  }
-                ]
-              })
+              body: JSON.stringify({ model, messages: orMessages })
             });
             if (res.ok) {
               const data = await res.json();
               reply = (data.choices?.[0]?.message?.content || '').trim();
               if (type === 'transcript' && reply) currentTranscript = reply;
+            } else {
+              const errText = await res.text();
+              openRouterAudioErr = 'HTTP ' + res.status + ' ' + errText.slice(0, 120);
             }
           } catch (e) {
-            console.warn('OpenRouter direct audio fallback:', e);
+            openRouterAudioErr = e && e.message ? e.message : 'audio request failed';
           }
         }
         if (!reply) {
-          const transcript = await ensureTranscriptForTextProvider(file);
+          const transcript = await ensureTranscriptForTextProvider(file, openRouterAudioErr);
           if (type === 'transcript') {
             reply = transcript;
           } else {
