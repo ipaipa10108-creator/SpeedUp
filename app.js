@@ -190,6 +190,220 @@
     }
   }
 
+  const ADTS_SAMPLE_RATES = [
+    96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050,
+    16000, 12000, 11025, 8000, 7350
+  ];
+
+  function mp4Box(type, ...parts) {
+    let size = 8;
+    for (const p of parts) size += p.byteLength;
+    const out = new Uint8Array(size);
+    const dv = new DataView(out.buffer);
+    dv.setUint32(0, size, false);
+    out[4] = type.charCodeAt(0);
+    out[5] = type.charCodeAt(1);
+    out[6] = type.charCodeAt(2);
+    out[7] = type.charCodeAt(3);
+    let offset = 8;
+    for (const p of parts) {
+      out.set(p, offset);
+      offset += p.byteLength;
+    }
+    return out;
+  }
+
+  function mp4FullBox(type, version, flags, ...parts) {
+    const vf = new Uint8Array(4);
+    vf[0] = version & 0xFF;
+    vf[1] = (flags >> 16) & 0xFF;
+    vf[2] = (flags >> 8) & 0xFF;
+    vf[3] = flags & 0xFF;
+    return mp4Box(type, vf, ...parts);
+  }
+
+  function adtsToM4a(arrayBuffer) {
+    const bytes = new Uint8Array(arrayBuffer);
+    if (bytes.length < 16) return null;
+
+    let start = 0;
+    if (bytes[0] === 0x49 && bytes[1] === 0x44 && bytes[2] === 0x33 && bytes.length > 10) {
+      const id3Size = ((bytes[6] & 0x7F) << 21) | ((bytes[7] & 0x7F) << 14) |
+        ((bytes[8] & 0x7F) << 7) | (bytes[9] & 0x7F);
+      start = 10 + id3Size;
+    }
+
+    const maxScan = Math.min(bytes.length - 7, start + 4096);
+    let pos = -1;
+    for (let i = start; i <= maxScan; i++) {
+      if (bytes[i] === 0xFF && (bytes[i + 1] & 0xF6) === 0xF0) {
+        const headerLen = (bytes[i + 1] & 0x01) ? 7 : 9;
+        const frameLen = ((bytes[i + 3] & 0x03) << 11) | (bytes[i + 4] << 3) | ((bytes[i + 5] >> 5) & 0x07);
+        if (frameLen > headerLen && i + frameLen <= bytes.length) {
+          if (i + frameLen === bytes.length ||
+              (i + frameLen + 1 < bytes.length && bytes[i + frameLen] === 0xFF && (bytes[i + frameLen + 1] & 0xF6) === 0xF0)) {
+            pos = i;
+            break;
+          }
+        }
+      }
+    }
+    if (pos === -1) return null;
+
+    const audioObjectType = ((bytes[pos + 2] >> 6) & 0x03) + 1;
+    const freqIndex = (bytes[pos + 2] >> 2) & 0x0F;
+    const channelConfig = ((bytes[pos + 2] & 0x01) << 2) | ((bytes[pos + 3] >> 6) & 0x03);
+    const sampleRate = ADTS_SAMPLE_RATES[freqIndex];
+    if (!sampleRate) return null;
+    const channels = channelConfig || 2;
+
+    const frames = [];
+    let totalPayload = 0;
+    while (pos + 7 <= bytes.length) {
+      if (bytes[pos] !== 0xFF || (bytes[pos + 1] & 0xF6) !== 0xF0) break;
+      const headerLen = (bytes[pos + 1] & 0x01) ? 7 : 9;
+      const frameLen = ((bytes[pos + 3] & 0x03) << 11) | (bytes[pos + 4] << 3) | ((bytes[pos + 5] >> 5) & 0x07);
+      if (frameLen <= headerLen || pos + frameLen > bytes.length) break;
+      const payload = bytes.subarray(pos + headerLen, pos + frameLen);
+      frames.push(payload);
+      totalPayload += payload.byteLength;
+      pos += frameLen;
+    }
+    if (frames.length === 0) return null;
+
+    const totalSamples = frames.length * 1024;
+
+    const ftypBody = new Uint8Array(20);
+    ftypBody.set([0x4D, 0x34, 0x41, 0x20, 0, 0, 0, 0, 0x4D, 0x34, 0x41, 0x20, 0x6D, 0x70, 0x34, 0x32, 0x69, 0x73, 0x6F, 0x6D]);
+    const ftyp = mp4Box('ftyp', ftypBody);
+
+    const mvhdBody = new Uint8Array(96);
+    const mvhdDv = new DataView(mvhdBody.buffer);
+    mvhdDv.setUint32(8, sampleRate, false);
+    mvhdDv.setUint32(12, totalSamples, false);
+    mvhdDv.setUint32(16, 0x00010000, false);
+    mvhdDv.setUint16(20, 0x0100, false);
+    mvhdDv.setUint32(32, 0x00010000, false);
+    mvhdDv.setUint32(48, 0x00010000, false);
+    mvhdDv.setUint32(64, 0x40000000, false);
+    mvhdDv.setUint32(92, 2, false);
+    const mvhd = mp4FullBox('mvhd', 0, 0, mvhdBody);
+
+    const tkhdBody = new Uint8Array(80);
+    const tkhdDv = new DataView(tkhdBody.buffer);
+    tkhdDv.setUint32(8, 1, false);
+    tkhdDv.setUint32(16, totalSamples, false);
+    tkhdDv.setUint16(32, 0x0100, false);
+    tkhdDv.setUint32(36, 0x00010000, false);
+    tkhdDv.setUint32(52, 0x00010000, false);
+    tkhdDv.setUint32(68, 0x40000000, false);
+    const tkhd = mp4FullBox('tkhd', 0, 3, tkhdBody);
+
+    const mdhdBody = new Uint8Array(20);
+    const mdhdDv = new DataView(mdhdBody.buffer);
+    mdhdDv.setUint32(8, sampleRate, false);
+    mdhdDv.setUint32(12, totalSamples, false);
+    mdhdDv.setUint16(16, 0x55C4, false);
+    const mdhd = mp4FullBox('mdhd', 0, 0, mdhdBody);
+
+    const hdlrName = new Uint8Array([0x53, 0x6F, 0x75, 0x6E, 0x64, 0x48, 0x61, 0x6E, 0x64, 0x6C, 0x65, 0x72, 0x00]);
+    const hdlrBody = new Uint8Array(20 + hdlrName.length);
+    hdlrBody.set([0x73, 0x6F, 0x75, 0x6E], 4);
+    hdlrBody.set(hdlrName, 20);
+    const hdlr = mp4FullBox('hdlr', 0, 0, hdlrBody);
+
+    const smhd = mp4FullBox('smhd', 0, 0, new Uint8Array(4));
+    const urlBox = mp4FullBox('url ', 0, 1);
+    const drefCount = new Uint8Array([0, 0, 0, 1]);
+    const dref = mp4FullBox('dref', 0, 0, drefCount, urlBox);
+    const dinf = mp4Box('dinf', dref);
+
+    const asc0 = ((audioObjectType & 0x1F) << 3) | ((freqIndex & 0x0F) >> 1);
+    const asc1 = ((freqIndex & 0x01) << 7) | ((channelConfig & 0x0F) << 3);
+    const esdsBody = new Uint8Array([
+      0x03, 0x19, 0x00, 0x01, 0x00,
+      0x04, 0x11, 0x40, 0x15, 0x00, 0x00, 0x00,
+      0x00, 0x01, 0xF4, 0x00, 0x00, 0x00, 0xFA, 0x00,
+      0x05, 0x02, asc0, asc1,
+      0x06, 0x01, 0x02
+    ]);
+    const esds = mp4FullBox('esds', 0, 0, esdsBody);
+
+    const mp4aHead = new Uint8Array(28);
+    const mp4aDv = new DataView(mp4aHead.buffer);
+    mp4aDv.setUint16(6, 1, false);
+    mp4aDv.setUint16(16, channels, false);
+    mp4aDv.setUint16(18, 16, false);
+    mp4aDv.setUint32(24, (sampleRate << 16) >>> 0, false);
+    const mp4a = mp4Box('mp4a', mp4aHead, esds);
+    const stsd = mp4FullBox('stsd', 0, 0, new Uint8Array([0, 0, 0, 1]), mp4a);
+
+    const sttsBody = new Uint8Array(12);
+    const sttsDv = new DataView(sttsBody.buffer);
+    sttsDv.setUint32(0, 1, false);
+    sttsDv.setUint32(4, frames.length, false);
+    sttsDv.setUint32(8, 1024, false);
+    const stts = mp4FullBox('stts', 0, 0, sttsBody);
+
+    const stscBody = new Uint8Array(16);
+    const stscDv = new DataView(stscBody.buffer);
+    stscDv.setUint32(0, 1, false);
+    stscDv.setUint32(4, 1, false);
+    stscDv.setUint32(8, frames.length, false);
+    stscDv.setUint32(12, 1, false);
+    const stsc = mp4FullBox('stsc', 0, 0, stscBody);
+
+    const stszBody = new Uint8Array(8 + frames.length * 4);
+    const stszDv = new DataView(stszBody.buffer);
+    stszDv.setUint32(0, 0, false);
+    stszDv.setUint32(4, frames.length, false);
+    for (let i = 0; i < frames.length; i++) {
+      stszDv.setUint32(8 + i * 4, frames[i].byteLength, false);
+    }
+    const stsz = mp4FullBox('stsz', 0, 0, stszBody);
+
+    const buildMoov = (chunkOffset) => {
+      const stcoBody = new Uint8Array(8);
+      const stcoDv = new DataView(stcoBody.buffer);
+      stcoDv.setUint32(0, 1, false);
+      stcoDv.setUint32(4, chunkOffset, false);
+      const stco = mp4FullBox('stco', 0, 0, stcoBody);
+      const stbl = mp4Box('stbl', stsd, stts, stsc, stsz, stco);
+      const minf = mp4Box('minf', smhd, dinf, stbl);
+      const mdia = mp4Box('mdia', mdhd, hdlr, minf);
+      const trak = mp4Box('trak', tkhd, mdia);
+      return mp4Box('moov', mvhd, trak);
+    };
+
+    const moovMeasure = buildMoov(0);
+    const mdatDataOffset = ftyp.byteLength + moovMeasure.byteLength + 8;
+    const moov = buildMoov(mdatDataOffset);
+
+    const out = new Uint8Array(ftyp.byteLength + moov.byteLength + 8 + totalPayload);
+    let writePos = 0;
+    out.set(ftyp, writePos); writePos += ftyp.byteLength;
+    out.set(moov, writePos); writePos += moov.byteLength;
+    const mdatDv = new DataView(out.buffer, writePos, 8);
+    mdatDv.setUint32(0, 8 + totalPayload, false);
+    out[writePos + 4] = 0x6D;
+    out[writePos + 5] = 0x64;
+    out[writePos + 6] = 0x61;
+    out[writePos + 7] = 0x74;
+    writePos += 8;
+    for (const f of frames) {
+      out.set(f, writePos);
+      writePos += f.byteLength;
+    }
+
+    return new Blob([out], { type: 'audio/mp4' });
+  }
+
+  function getHeaderHex(arrayBuffer) {
+    if (!arrayBuffer) return '';
+    const bytes = new Uint8Array(arrayBuffer, 0, Math.min(arrayBuffer.byteLength, 12));
+    return Array.from(bytes).map((b) => b.toString(16).padStart(2, '0')).join('');
+  }
+
   function detectAudioMime(arrayBuffer, fileName, originalType) {
     const bytes = new Uint8Array(arrayBuffer, 0, Math.min(arrayBuffer.byteLength, 16));
     if (bytes.length >= 8) {
@@ -272,8 +486,18 @@
       return;
     }
 
-    const finalMime = detectedMime || EXTENSION_MAP[ext] || 'audio/mp4';
-    const playableBlob = new Blob([arrayBuffer], { type: finalMime });
+    let finalMime = detectedMime || EXTENSION_MAP[ext] || 'audio/mp4';
+    let playableBlob = new Blob([arrayBuffer], { type: finalMime });
+
+    // Chrome on Android often cannot play raw ADTS .aac directly; wrap into M4A container losslessly
+    if (finalMime === 'audio/aac' || ext === 'aac') {
+      const m4aBlob = adtsToM4a(arrayBuffer);
+      if (m4aBlob) {
+        playableBlob = m4aBlob;
+        finalMime = 'audio/mp4';
+      }
+    }
+
     const normalizedFile = new File([playableBlob], file.name || ('audio-' + Date.now() + '.aac'), { type: finalMime });
 
     currentFile = normalizedFile;
@@ -342,24 +566,34 @@
       return;
     }
 
-    if (!triedWavFallback && currentArrayBuffer && typeof window.encodeWAV === 'function') {
+    if (!triedWavFallback && currentArrayBuffer) {
       triedWavFallback = true;
-      els.fileStatus.textContent = t('decodingFallback');
-      let ctx = null;
-      try {
-        ctx = new (window.AudioContext || window.webkitAudioContext)();
-        const decoded = await ctx.decodeAudioData(currentArrayBuffer.slice(0));
-        const wavBlob = window.encodeWAV(decoded);
-        await ctx.close();
-        setAudioSourceFromBlob(wavBlob);
+      const m4aBlob = adtsToM4a(currentArrayBuffer);
+      if (m4aBlob) {
+        setAudioSourceFromBlob(m4aBlob);
         return;
-      } catch (e) {
-        if (ctx) ctx.close().catch(() => {});
-        console.warn('WAV fallback decode failed:', e);
+      }
+      if (typeof window.encodeWAV === 'function') {
+        els.fileStatus.textContent = t('decodingFallback');
+        let ctx = null;
+        try {
+          ctx = new (window.AudioContext || window.webkitAudioContext)();
+          const decoded = await ctx.decodeAudioData(currentArrayBuffer.slice(0));
+          const wavBlob = window.encodeWAV(decoded);
+          await ctx.close();
+          setAudioSourceFromBlob(wavBlob);
+          return;
+        } catch (e) {
+          if (ctx) ctx.close().catch(() => {});
+          console.warn('WAV fallback decode failed:', e);
+        }
       }
     }
 
-    els.fileStatus.textContent = t('errorLoading');
+    const kb = currentArrayBuffer ? Math.round(currentArrayBuffer.byteLength / 1024) : 0;
+    const hdr = getHeaderHex(currentArrayBuffer);
+    const errCode = audio && audio.error ? audio.error.code : 0;
+    els.fileStatus.textContent = t('errorLoading') + ' (' + kb + 'KB · ' + (hdr || 'empty') + ' · err:' + errCode + ')';
     showToast(t('errorLoading'), 'error');
   }
 

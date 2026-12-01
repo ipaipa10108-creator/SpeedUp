@@ -42,7 +42,7 @@
 
 ### 分享支援
 - **Share Target API**：安裝 PWA 後可從 LINE 等其他 App 分享音檔直接開啟
-- **自動格式偵測與相容解碼**：自動讀取檔案標頭（Magic Bytes）辨識實際容器格式（例如 LINE 分享的 `.aac` 語音檔），並在瀏覽器無法直接播放時自動切換 MIME 類型或透過 Web Audio API 相容轉碼播放
+- **自動格式偵測與相容封裝**：自動讀取檔案標頭（Magic Bytes），遇到原始 ADTS `.aac` 音檔（如 LINE 語音）會即時無損封裝為 M4A（MP4）容器以相容 Android Chrome 播放，並在必要時自動回退至備選 MIME 或 Web Audio API 相容解碼
 - **拖放支援**：將音檔拖放到網頁即可播放（可切換顯示/隱藏拖放區域）
 
 ### 多語言
@@ -51,7 +51,7 @@
 ### PWA 特性
 - 可安裝到手機主畫面
 - Service Worker 離線快取
-- 響應式設計，手機、平板、桌面皆適用
+- 響應式日式明亮圓角介面，手機、平板、桌面皆適用
 
 ## 支援格式
 
@@ -82,7 +82,7 @@
 ```
 SpeedUp/
 ├── index.html          # PWA 主頁面
-├── style.css           # 響應式樣式（深色主題）
+├── style.css           # 響應式樣式（日式明亮圓角主題）
 ├── app.js              # 核心邏輯：播放、速度、標記、歷史
 ├── converter.js        # 格式轉換：Web Audio API + lamejs
 ├── i18n.js             # 多語言系統（zh-TW / en）

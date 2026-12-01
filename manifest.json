@@ -4,8 +4,8 @@
   "description": "Lightweight audio speed controller with bookmarks",
   "start_url": "./",
   "display": "standalone",
-  "background_color": "#1a1a2e",
-  "theme_color": "#16213e",
+  "background_color": "#faf7f2",
+  "theme_color": "#faf7f2",
   "orientation": "any",
   "icons": [
     {
