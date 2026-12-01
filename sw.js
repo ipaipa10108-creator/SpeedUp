@@ -1,4 +1,4 @@
-const CACHE_NAME = 'speedup-v10';
+const CACHE_NAME = 'speedup-v11';
 const STATIC_ASSETS = [
   './',
   './index.html',
@@ -7,7 +7,8 @@ const STATIC_ASSETS = [
   './converter.js',
   './i18n.js',
   './manifest.json',
-  './lib/lame.min.js'
+  './lib/lame.min.js',
+  './lib/amr.wasm.js'
 ];
 
 self.addEventListener('install', (event) => {

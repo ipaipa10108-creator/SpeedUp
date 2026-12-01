@@ -398,6 +398,126 @@
     return new Blob([out], { type: 'audio/mp4' });
   }
 
+  let amrModulePromise = null;
+
+  function loadAmrWasm() {
+    if (amrModulePromise) return amrModulePromise;
+    amrModulePromise = new Promise((resolve, reject) => {
+      if (typeof window.createAMR === 'function') {
+        window.createAMR().then(resolve, reject);
+        return;
+      }
+      const s = document.createElement('script');
+      s.src = './lib/amr.wasm.js';
+      s.onload = () => {
+        if (typeof window.createAMR === 'function') {
+          window.createAMR().then(resolve, reject);
+        } else {
+          reject(new Error('createAMR not found'));
+        }
+      };
+      s.onerror = () => reject(new Error('Failed to load ./lib/amr.wasm.js'));
+      document.head.appendChild(s);
+    }).catch((err) => {
+      amrModulePromise = null;
+      throw err;
+    });
+    return amrModulePromise;
+  }
+
+  function encodeFloat32ToWav(samples, sampleRate) {
+    const dataLength = samples.length * 2;
+    const buffer = new ArrayBuffer(44 + dataLength);
+    const view = new DataView(buffer);
+    const writeStr = (off, str) => {
+      for (let i = 0; i < str.length; i++) view.setUint8(off + i, str.charCodeAt(i));
+    };
+    writeStr(0, 'RIFF');
+    view.setUint32(4, 36 + dataLength, true);
+    writeStr(8, 'WAVE');
+    writeStr(12, 'fmt ');
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, 1, true);
+    view.setUint32(24, sampleRate, true);
+    view.setUint32(28, sampleRate * 2, true);
+    view.setUint16(32, 2, true);
+    view.setUint16(34, 16, true);
+    writeStr(36, 'data');
+    view.setUint32(40, dataLength, true);
+
+    let offset = 44;
+    for (let i = 0; i < samples.length; i++) {
+      const s = Math.max(-1, Math.min(1, samples[i]));
+      view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
+      offset += 2;
+    }
+    return new Blob([buffer], { type: 'audio/wav' });
+  }
+
+  const AMR_NB_SIZES = [13, 14, 16, 18, 20, 21, 27, 32, 6, 6, 6, 6, 1, 1, 1, 1];
+  const AMR_WB_SIZES = [18, 24, 33, 37, 41, 47, 51, 59, 61, 6, 1, 1, 1, 1, 1, 1];
+
+  async function decodeAmrToWav(arrayBuffer) {
+    const buf = new Uint8Array(arrayBuffer);
+    let isWB = false;
+    let off = 0;
+    if (buf.length > 6 &&
+        buf[0] === 0x23 && buf[1] === 0x21 &&
+        buf[2] === 0x41 && buf[3] === 0x4D && buf[4] === 0x52) {
+      if (buf.length > 9 &&
+          buf[5] === 0x2D && buf[6] === 0x57 && buf[7] === 0x42 && buf[8] === 0x0A) {
+        isWB = true;
+        off = 9;
+      } else if (buf[5] === 0x0A) {
+        off = 6;
+      }
+    }
+    if (!off) return null;
+
+    const m = await loadAmrWasm();
+    const sampleRate = isWB ? 16000 : 8000;
+    const sizes = isWB ? AMR_WB_SIZES : AMR_NB_SIZES;
+    const h = isWB ? m._amr_wb_create() : m._amr_nb_create();
+    const maxFrame = 64;
+    const ptr = m._malloc(maxFrame);
+    const chunks = [];
+    let totalSamples = 0;
+
+    try {
+      while (off < buf.length) {
+        const mode = (buf[off] >> 3) & 0x0F;
+        const frameSize = sizes[mode];
+        if (!frameSize || off + frameSize > buf.length) break;
+        m.HEAPU8.set(buf.subarray(off, off + frameSize), ptr);
+        const n = isWB
+          ? m._amr_wb_decode(h, ptr, frameSize)
+          : m._amr_nb_decode(h, ptr, frameSize);
+        if (n > 0) {
+          const outPtr = isWB ? m._amr_wb_output() : m._amr_nb_output();
+          const slice = new Float32Array(m.HEAPF32.buffer, outPtr, n).slice();
+          chunks.push(slice);
+          totalSamples += n;
+        }
+        off += frameSize;
+      }
+    } finally {
+      m._free(ptr);
+      if (isWB) m._amr_wb_close(h);
+      else m._amr_nb_close(h);
+    }
+
+    if (totalSamples === 0) return null;
+
+    const merged = new Float32Array(totalSamples);
+    let pos = 0;
+    for (const c of chunks) {
+      merged.set(c, pos);
+      pos += c.length;
+    }
+    return encodeFloat32ToWav(merged, sampleRate);
+  }
+
   function getHeaderHex(arrayBuffer) {
     if (!arrayBuffer) return '';
     const bytes = new Uint8Array(arrayBuffer, 0, Math.min(arrayBuffer.byteLength, 12));
@@ -486,11 +606,32 @@
       return;
     }
 
+    els.fileName.textContent = file.name || ('audio-' + Date.now() + '.aac');
+    els.fileStatus.textContent = t('loadingFile');
+    els.progressSection.hidden = false;
+    els.controls.hidden = false;
+    els.speedSection.hidden = false;
+    els.bookmarkSection.hidden = false;
+    els.convertSection.hidden = false;
+    els.floatingMarkBtn.hidden = false;
+
     let finalMime = detectedMime || EXTENSION_MAP[ext] || 'audio/mp4';
     let playableBlob = new Blob([arrayBuffer], { type: finalMime });
 
-    // Chrome on Android often cannot play raw ADTS .aac directly; wrap into M4A container losslessly
-    if (finalMime === 'audio/aac' || ext === 'aac') {
+    // Browsers cannot natively decode AMR-NB / AMR-WB (used by phone recordings and LINE voice shares)
+    if (finalMime === 'audio/amr') {
+      els.fileStatus.textContent = t('decodingFallback');
+      try {
+        const wavBlob = await decodeAmrToWav(arrayBuffer);
+        if (wavBlob) {
+          playableBlob = wavBlob;
+          finalMime = 'audio/wav';
+        }
+      } catch (e) {
+        console.warn('AMR decode failed:', e);
+      }
+    } else if (finalMime === 'audio/aac' || ext === 'aac') {
+      // Chrome on Android often cannot play raw ADTS .aac directly; wrap into M4A container losslessly
       const m4aBlob = adtsToM4a(arrayBuffer);
       if (m4aBlob) {
         playableBlob = m4aBlob;
@@ -502,19 +643,10 @@
 
     currentFile = normalizedFile;
     currentArrayBuffer = arrayBuffer;
-    fallbackMimeQueue = buildFallbackMimeQueue(finalMime);
-    triedWavFallback = false;
+    fallbackMimeQueue = finalMime === 'audio/wav' ? [] : buildFallbackMimeQueue(finalMime);
+    triedWavFallback = finalMime === 'audio/wav';
 
     setAudioSourceFromBlob(playableBlob);
-
-    els.fileName.textContent = normalizedFile.name;
-    els.fileStatus.textContent = t('loadingFile');
-    els.progressSection.hidden = false;
-    els.controls.hidden = false;
-    els.speedSection.hidden = false;
-    els.bookmarkSection.hidden = false;
-    els.convertSection.hidden = false;
-    els.floatingMarkBtn.hidden = false;
 
     loadBookmarksForFile(normalizedFile.name);
     addHistoryEntry(normalizedFile.name, 0);

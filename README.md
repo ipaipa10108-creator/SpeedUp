@@ -42,7 +42,7 @@
 
 ### 分享支援
 - **Share Target API**：安裝 PWA 後可從 LINE 等其他 App 分享音檔直接開啟
-- **自動格式偵測與相容封裝**：自動讀取檔案標頭（Magic Bytes），遇到原始 ADTS `.aac` 音檔（如 LINE 語音）會即時無損封裝為 M4A（MP4）容器以相容 Android Chrome 播放，並在必要時自動回退至備選 MIME 或 Web Audio API 相容解碼
+- **自動格式偵測與內建 AMR／ADTS 解碼**：自動讀取檔案標頭（Magic Bytes），內建 OpenCORE AMR（WASM）離線解碼器支援 **AMR-NB / AMR-WB**（包含手機通話錄音 `.amr` 與 LINE 分享的 AMR 內容 `.aac` 檔），以及原始 ADTS `.aac` 即時無損封裝為 M4A（MP4）容器播放
 - **拖放支援**：將音檔拖放到網頁即可播放（可切換顯示/隱藏拖放區域）
 
 ### 多語言
@@ -55,7 +55,7 @@
 
 ## 支援格式
 
-**輸入**：AAC、MP3、MP4、WAV、OGG、FLAC、WEBM、M4A、WMA、OPUS、3GP、AMR
+**輸入**：AAC、MP3、MP4、WAV、OGG、FLAC、WEBM、M4A、WMA、OPUS、3GP、AMR（含 AMR-NB / AMR-WB）
 
 **轉換輸出**：MP3、WAV
 
@@ -83,7 +83,7 @@
 SpeedUp/
 ├── index.html          # PWA 主頁面
 ├── style.css           # 響應式樣式（日式明亮圓角主題）
-├── app.js              # 核心邏輯：播放、速度、標記、歷史
+├── app.js              # 核心邏輯：播放、速度、標記、歷史、格式相容處理
 ├── converter.js        # 格式轉換：Web Audio API + lamejs
 ├── i18n.js             # 多語言系統（zh-TW / en）
 ├── sw.js               # Service Worker（離線快取、分享接收）
@@ -92,7 +92,8 @@ SpeedUp/
 │   ├── icon-192.png
 │   └── icon-512.png
 └── lib/
-    └── lame.min.js     # MP3 編碼器（純 JS）
+    ├── lame.min.js     # MP3 編碼器（純 JS）
+    └── amr.wasm.js     # AMR-NB / AMR-WB 解碼器（OpenCORE AMR WASM）
 ```
 
 ## 本地開發
