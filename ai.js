@@ -3,25 +3,23 @@
 
   const STORAGE_SETTINGS_KEY = 'speedup-ai-settings';
   const STORAGE_PROMPTS_KEY = 'speedup-ai-prompts';
+  const STORAGE_MODELS_KEY = 'speedup-ai-models-cache';
 
   const PROVIDERS = {
     gemini: {
       name: 'Gemini',
       supportsFreeFilter: true,
-      defaultModel: 'gemini-2.5-flash',
+      defaultModel: 'gemini-3.5-flash-lite',
       freeModels: [
-        { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash (Free)' },
-        { id: 'gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash-Lite (Free)' },
-        { id: 'gemini-2.0-flash', label: 'Gemini 2.0 Flash (Free)' },
-        { id: 'gemini-1.5-flash', label: 'Gemini 1.5 Flash (Free)' }
+        { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite (Free)' },
+        { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash (Free)' },
+        { id: 'gemini-3.5-flash', label: 'Gemini 3.5 Flash (Free)' }
       ],
       allModels: [
-        { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash' },
-        { id: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro' },
-        { id: 'gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash-Lite' },
-        { id: 'gemini-2.0-flash', label: 'Gemini 2.0 Flash' },
-        { id: 'gemini-1.5-pro', label: 'Gemini 1.5 Pro' },
-        { id: 'gemini-1.5-flash', label: 'Gemini 1.5 Flash' }
+        { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite' },
+        { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash' },
+        { id: 'gemini-3.5-flash', label: 'Gemini 3.5 Flash' },
+        { id: 'gemini-3.5-pro', label: 'Gemini 3.5 Pro' }
       ]
     },
     openai: {
@@ -48,20 +46,12 @@
     openrouter: {
       name: 'OpenRouter',
       supportsFreeFilter: true,
-      defaultModel: 'google/gemini-2.0-flash-exp:free',
-      freeModels: [
-        { id: 'google/gemini-2.0-flash-exp:free', label: 'Gemini 2.0 Flash Exp (Free)' },
-        { id: 'meta-llama/llama-3.3-70b-instruct:free', label: 'Llama 3.3 70B Instruct (Free)' },
-        { id: 'deepseek/deepseek-r1:free', label: 'DeepSeek R1 (Free)' },
-        { id: 'qwen/qwen-2.5-72b-instruct:free', label: 'Qwen 2.5 72B Instruct (Free)' }
-      ],
+      defaultModel: '',
+      freeModels: [],
       allModels: [
-        { id: 'google/gemini-2.0-flash-exp:free', label: 'Gemini 2.0 Flash Exp (Free)' },
-        { id: 'google/gemini-2.5-flash', label: 'Google: Gemini 2.5 Flash' },
+        { id: 'google/gemini-3.5-flash', label: '🎙️ Google: Gemini 3.5 Flash' },
         { id: 'openai/gpt-4o-mini', label: 'OpenAI: GPT-4o mini' },
-        { id: 'anthropic/claude-sonnet-4', label: 'Anthropic: Claude Sonnet 4' },
-        { id: 'meta-llama/llama-3.3-70b-instruct:free', label: 'Llama 3.3 70B Instruct (Free)' },
-        { id: 'deepseek/deepseek-r1:free', label: 'DeepSeek R1 (Free)' }
+        { id: 'anthropic/claude-sonnet-4', label: 'Anthropic: Claude Sonnet 4' }
       ]
     }
   };
@@ -128,11 +118,28 @@
   let prompts = loadPrompts();
   let editingProvider = settings.activeProvider || 'gemini';
   let editingPromptId = settings.activePromptId || prompts[0].id;
-  let cachedModels = {};
+  let cachedModels = loadCachedModels();
   let currentFileName = '';
   let currentTranscript = '';
   let chatHistory = [];
   let isBusy = false;
+
+  function loadCachedModels() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(STORAGE_MODELS_KEY) || '{}');
+      return saved && typeof saved === 'object' ? saved : {};
+    } catch (e) {
+      return {};
+    }
+  }
+
+  function saveCachedModels() {
+    try {
+      localStorage.setItem(STORAGE_MODELS_KEY, JSON.stringify(cachedModels));
+    } catch (e) {
+      console.warn('Failed to persist model cache:', e);
+    }
+  }
 
   function loadSettings() {
     const defaults = {
@@ -149,11 +156,19 @@
     };
     try {
       const saved = JSON.parse(localStorage.getItem(STORAGE_SETTINGS_KEY) || '{}');
+      const models = Object.assign({}, defaults.models, saved.models || {});
+      // Migrate deprecated built-in defaults
+      if (!models.gemini || /^gemini-(1\.5|2\.0|2\.5)-flash$/i.test(models.gemini)) {
+        models.gemini = PROVIDERS.gemini.defaultModel;
+      }
+      if (models.openrouter === 'google/gemini-2.0-flash-exp:free') {
+        models.openrouter = '';
+      }
       return {
         activeProvider: PROVIDERS[saved.activeProvider] ? saved.activeProvider : defaults.activeProvider,
         activePromptId: saved.activePromptId || defaults.activePromptId,
         keys: Object.assign({}, defaults.keys, saved.keys || {}),
-        models: Object.assign({}, defaults.models, saved.models || {}),
+        models,
         freeOnly: Object.assign({}, defaults.freeOnly, saved.freeOnly || {})
       };
     } catch (e) {
@@ -371,6 +386,13 @@
     }
 
     renderModelSelect(editingProvider);
+
+    const hasCache = Array.isArray(cachedModels[editingProvider]) && cachedModels[editingProvider].length > 0;
+    if (!hasCache) {
+      if (editingProvider === 'openrouter' || (editingProvider === 'gemini' && settings.keys.gemini)) {
+        fetchProviderModels(editingProvider, true);
+      }
+    }
   }
 
   function getModelsForProvider(provider) {
@@ -389,21 +411,31 @@
   }
 
   function renderModelSelect(provider) {
-    const list = getModelsForProvider(provider);
+    const list = getModelsForProvider(provider).slice();
     const savedModel = settings.models[provider];
+
+    if (savedModel && !list.some((m) => m.id === savedModel)) {
+      list.unshift({ id: savedModel, label: savedModel });
+    }
+
+    if (list.length === 0) {
+      els.modelSelect.innerHTML = '<option value="">請點擊「重新整理模型清單」載入模型...</option>';
+      return;
+    }
+
     els.modelSelect.innerHTML = list.map((m) =>
       '<option value="' + escapeHtml(m.id) + '">' + escapeHtml(m.label || m.id) + '</option>'
     ).join('');
 
     if (savedModel && list.some((m) => m.id === savedModel)) {
       els.modelSelect.value = savedModel;
-    } else if (list.length > 0) {
+    } else {
       els.modelSelect.value = list[0].id;
       settings.models[provider] = list[0].id;
     }
   }
 
-  async function fetchProviderModels(provider) {
+  async function fetchProviderModels(provider, silent) {
     const apiKey = settings.keys[provider];
     els.refreshModelsBtn.disabled = true;
     try {
@@ -420,7 +452,11 @@
             const isFree = /flash|gemma/i.test(id) && !/pro-vision|ultra/i.test(id);
             return { id, label: (m.displayName || id) + (isFree ? ' (Free)' : ''), isFree };
           })
-          .filter((m) => /^gemini|^gemma/i.test(m.id));
+          .filter((m) => /^gemini|^gemma/i.test(m.id))
+          .sort((a, b) => {
+            const score = (id) => (id === 'gemini-3.5-flash-lite' ? 3 : /flash-lite/i.test(id) ? 2 : /flash/i.test(id) ? 1 : 0);
+            return score(b.id) - score(a.id);
+          });
       } else if (provider === 'openrouter') {
         const headers = apiKey ? { 'Authorization': 'Bearer ' + apiKey } : {};
         const res = await fetch('https://openrouter.ai/api/v1/models', { headers });
@@ -458,14 +494,21 @@
 
       if (models.length > 0) {
         cachedModels[provider] = models;
-        renderModelSelect(provider);
-        window.showToast(window.t('aiModelsUpdated') + ' (' + models.length + ')', 'success');
-      } else {
+        saveCachedModels();
+        if (editingProvider === provider) {
+          renderModelSelect(provider);
+        }
+        if (!silent) {
+          window.showToast(window.t('aiModelsUpdated') + ' (' + models.length + ')', 'success');
+        }
+      } else if (!silent) {
         window.showToast(window.t('aiModelsError'), 'info');
       }
     } catch (e) {
       console.warn('Fetch models failed:', e);
-      window.showToast(window.t('aiModelsError'), 'info');
+      if (!silent) {
+        window.showToast(window.t('aiModelsError'), 'info');
+      }
     } finally {
       els.refreshModelsBtn.disabled = false;
     }
@@ -658,7 +701,10 @@
       .filter((m) => (m.supportedGenerationMethods || []).includes('generateContent'))
       .map((m) => (m.name || '').replace(/^models\//, ''))
       .filter((id) => /^gemini-/i.test(id));
-    return candidates.find((id) => /flash-lite|flash/i.test(id)) || candidates[0] || null;
+    return candidates.find((id) => id === 'gemini-3.5-flash-lite') ||
+      candidates.find((id) => /flash-lite/i.test(id)) ||
+      candidates.find((id) => /flash/i.test(id)) ||
+      candidates[0] || null;
   }
 
   async function callGeminiWithAutoFallback(opts) {
