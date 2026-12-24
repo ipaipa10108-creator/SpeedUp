@@ -15,6 +15,8 @@ import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
+import android.webkit.ServiceWorkerClient;
+import android.webkit.ServiceWorkerController;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
@@ -91,6 +93,15 @@ public class MainActivity extends AppCompatActivity {
         final WebViewAssetLoader assetLoader = new WebViewAssetLoader.Builder()
                 .addPathHandler("/www/", new WebViewAssetLoader.AssetsPathHandler(this))
                 .build();
+
+        // 讓 Service Worker 發出的請求也經由 assetLoader，避免連到不存在的真實網域而出現 ERR_INVALID_RESPONSE
+        ServiceWorkerController.getInstance().setServiceWorkerClient(new ServiceWorkerClient() {
+            @Nullable
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebResourceRequest request) {
+                return assetLoader.shouldInterceptRequest(request.getUrl());
+            }
+        });
 
         webView.addJavascriptInterface(new SpeedUpBridge(), "SpeedUpAndroid");
 

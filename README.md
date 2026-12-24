@@ -61,7 +61,7 @@
 
 ### PWA 特性
 - 可安裝到手機主畫面
-- Service Worker 離線快取
+- Service Worker 離線快取（僅網頁／PWA 版；Android APK 內檔案已打包於本機，不註冊 Service Worker，並會自動清除舊版殘留的註冊）
 - 響應式日式明亮圓角介面，手機、平板、桌面皆適用
 
 ## 支援格式
@@ -105,11 +105,11 @@ SpeedUp/
 │   └── icon-512.png
 └── lib/
     ├── lame.min.js     # MP3 編碼器（純 JS）
+    ├── ffmpeg.min.js   # FFmpeg 載入器（轉檔備援）
     └── amr.wasm.js     # AMR-NB / AMR-WB 解碼器（OpenCORE AMR WASM）
-├── android/            # Android WebView 原生外殼（AudioManager 實體聽筒切換 + 分享接收）
-└── .github/workflows/
-    └── build-android-apk.yml  # 每次推送至 main 自動建置並發布 Release APK
 ```
+
+另有 `android/`（Android WebView 原生外殼：AudioManager 實體聽筒切換、分享接收、`WebViewAssetLoader` 載入本機網頁）與 `.github/workflows/build-android-apk.yml`（每次推送至 main 自動建置並發布 Release APK）。
 
 ## 本地開發
 

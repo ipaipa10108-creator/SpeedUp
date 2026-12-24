@@ -325,9 +325,15 @@
   <script src="ai.js"></script>
   <script>
     if ('serviceWorker' in navigator && (location.protocol === 'http:' || location.protocol === 'https:')) {
-      window.addEventListener('load', () => {
-        navigator.serviceWorker.register('./sw.js');
-      });
+      if (window.SpeedUpAndroid) {
+        // Android APK 內檔案由 WebViewAssetLoader 提供，不需要 Service Worker；並清除舊版殘留的註冊
+        navigator.serviceWorker.getRegistrations().then((regs) => regs.forEach((r) => r.unregister()));
+        if (window.caches) caches.keys().then((keys) => keys.forEach((k) => caches.delete(k)));
+      } else {
+        window.addEventListener('load', () => {
+          navigator.serviceWorker.register('./sw.js');
+        });
+      }
     }
   </script>
 </body>

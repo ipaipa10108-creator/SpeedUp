@@ -1,4 +1,4 @@
-const CACHE_NAME = 'speedup-v17';
+const CACHE_NAME = 'speedup-v18';
 const STATIC_ASSETS = [
   './',
   './index.html',
@@ -102,8 +102,9 @@ self.addEventListener('fetch', (event) => {
       }).catch(() => {
         const accept = event.request.headers.get('accept') || '';
         if (accept.includes('text/html')) {
-          return caches.match('./index.html');
+          return caches.match('./index.html').then((r) => r || Response.error());
         }
+        return Response.error();
       });
     })
   );
